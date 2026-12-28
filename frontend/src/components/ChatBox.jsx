@@ -279,9 +279,21 @@ export default function ChatBox({
         const tool = command === "research" ? "web_research" : command === "browse" ? "browser_search" : command === "read" ? "browser_read" : "reasoning";
         const taskInput = agentMatch[2].trim();
         const agentResult = await api.agentExecute(token, tool, taskInput, language);
-        const outputText = typeof agentResult.output === "string"
-          ? agentResult.output
-          : JSON.stringify(agentResult.output, null, 2);
+        const outputText = tool === "browser_read" && agentResult.output && typeof agentResult.output === "object"
+          ? [
+              agentResult.output.title ? "Title: " + agentResult.output.title : "",
+              "URL: " + (agentResult.output.url || taskInput),
+              "",
+              agentResult.output.content || "No readable page text was found.",
+              agentResult.output.links?.length
+                ? "\\n\\nUseful links (same website):\\n" + agentResult.output.links.map((link, index) => (index + 1) + ". " + link.title + "\\n   " + link.url).join("\\n")
+                : "",
+              agentResult.output.truncated ? "\\n\\n[Page text shortened to fit the reading limit.]" : "",
+              "\\n\\n" + (agentResult.output.note || "Read-only page content.")
+            ].filter(Boolean).join("\\n")
+          : typeof agentResult.output === "string"
+            ? agentResult.output
+            : JSON.stringify(agentResult.output, null, 2);
         setMessages((prev) => [...prev, {
           role: "assistant",
           text: (tool === "web_research" ? "🔎 Aura research results\n" : tool === "browser_search" ? "🌐 Aura browser research\n" : tool === "browser_read" ? "📄 Aura page reading\n" : "✧ Aura reasoning\n") + outputText,
