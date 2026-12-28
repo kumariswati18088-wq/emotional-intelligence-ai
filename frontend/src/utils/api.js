@@ -99,6 +99,13 @@ export const api = {
       token,
     }),
 
+  // --- Aura Agent (safe, read-only tools) ---
+  agentExecute: (token, tool, input, language) =>
+    request("/agent/execute", {
+      method: "POST",
+      body: { tool, input, language },
+      token,
+    }),
   // --- LiveAvatar / HeyGen ---
   // Creates a LiveAvatar session token on the backend.
   // The frontend LiveAvatar SDK uses this token to start
