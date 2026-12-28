@@ -106,6 +106,13 @@ export const api = {
       body: { tool, input, language },
       token,
     }),
+  agentPlan: (token, goal, language) =>
+    request("/agent/plan", {
+      method: "POST",
+      body: { goal, language },
+      token,
+    }),
+
   // --- LiveAvatar / HeyGen ---
   // Creates a LiveAvatar session token on the backend.
   // The frontend LiveAvatar SDK uses this token to start
