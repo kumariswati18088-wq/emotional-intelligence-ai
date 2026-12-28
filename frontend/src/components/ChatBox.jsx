@@ -248,7 +248,21 @@ export default function ChatBox({
         return;
       }
 
-      const doneMatch = trimmed.match(/^\/done\s+([a-z0-9-]+)\s+(\d+)\s*$/i);\n      if (doneMatch) {\n        const task = await getAgentTask(doneMatch[1]);\n        const stepNumber = Number(doneMatch[2]);\n        if (!task || stepNumber < 1 || stepNumber > task.plan.steps.length) {\n          setMessages((prev) => [...prev, { role: "assistant", text: "Task or step not found. Use /tasks, then /resume followed by the task ID.", agent: true }].slice(-MAX_HISTORY_MESSAGES));\n          return;\n        }\n        const steps = task.plan.steps.map((step, index) => index === stepNumber - 1 ? { ...step, status: "completed" } : step);\n        const status = steps.every((step) => step.status === "completed") ? "completed" : "in_progress";\n        await updateAgentTask(task.id, { plan: { ...task.plan, steps }, status });\n        setMessages((prev) => [...prev, { role: "assistant", text: "Marked step " + stepNumber + " as completed. Task status: " + status + ". Use /resume " + task.id + " to see progress.", agent: true }].slice(-MAX_HISTORY_MESSAGES));\n        return;\n      }\n      const resumeMatch = trimmed.match(/^\/resume\s+([a-z0-9-]+)\s*$/i);
+      const doneMatch = trimmed.match(/^\/done\s+([a-z0-9-]+)\s+(\d+)\s*$/i);
+      if (doneMatch) {
+        const task = await getAgentTask(doneMatch[1]);
+        const stepNumber = Number(doneMatch[2]);
+        if (!task || stepNumber < 1 || stepNumber > task.plan.steps.length) {
+          setMessages((prev) => [...prev, { role: "assistant", text: "Task or step not found. Use /tasks, then /resume followed by the task ID.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+          return;
+        }
+        const steps = task.plan.steps.map((step, index) => index === stepNumber - 1 ? { ...step, status: "completed" } : step);
+        const status = steps.every((step) => step.status === "completed") ? "completed" : "in_progress";
+        await updateAgentTask(task.id, { plan: { ...task.plan, steps }, status });
+        setMessages((prev) => [...prev, { role: "assistant", text: "Marked step " + stepNumber + " as completed. Task status: " + status + ". Use /resume " + task.id + " to see progress.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        return;
+      }
+      const resumeMatch = trimmed.match(/^\/resume\s+([a-z0-9-]+)\s*$/i);
       if (resumeMatch) {
         const task = await getAgentTask(resumeMatch[1]);
         if (!task) {
