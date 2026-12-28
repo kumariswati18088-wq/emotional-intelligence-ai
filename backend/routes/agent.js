@@ -136,7 +136,123 @@ ${goal}
 });
 
 
-const EXECUTABLE_TOOLS = new Set(["reasoning", "web_research", "browser_search"]);
+const EXECUTABLE_TOOLS = new Set(["reasoning", "web_research", "browser_search", "browser_read"]);
+const dns = require("dns").promises;
+const https = require("https");
+const net = require("net");
+
+function isPublicIPv4(ip) {
+  if (net.isIP(ip) !== 4) return false;
+  const p = ip.split(".").map(Number);
+  const a = p[0], b = p[1];
+  if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
+  if (a === 100 && b >= 64 && b <= 127) return false;
+  if (a === 169 && b === 254) return false;
+  if (a === 172 && b >= 16 && b <= 31) return false;
+  if (a === 192 && (b === 0 || b === 168)) return false;
+  if (a === 198 && (b === 18 || b === 19 || b === 51)) return false;
+  if (a === 203 && b === 0) return false;
+  return true;
+}
+
+async function requestPublicHttps(url, redirectsLeft = 3) {
+  if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443")) {
+    throw new Error("Only public HTTPS pages on the standard port are supported.");
+  }
+  const hostname = url.hostname.toLowerCase().replace(/\\.$/, "");
+  if (!hostname || hostname === "localhost" || hostname.endsWith(".localhost") || net.isIP(hostname)) {
+    throw new Error("This hostname is not allowed.");
+  }
+  const addresses = await dns.lookup(hostname, { all: true, verbatim: true });
+  if (!addresses.length || addresses.some((entry) => !isPublicIPv4(entry.address))) {
+    throw new Error("The page host did not resolve exclusively to public IPv4 addresses.");
+  }
+  const pinnedAddress = addresses[0].address;
+
+  return new Promise((resolve, reject) => {
+    const request = https.request({
+      protocol: "https:",
+      hostname,
+      port: 443,
+      method: "GET",
+      path: url.pathname + url.search,
+      servername: hostname,
+      headers: {
+        "User-Agent": "AuraAgent/1.0 (public read-only page reader)",
+        "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9"
+      },
+      lookup: (_host, _options, callback) => callback(null, pinnedAddress, 4),
+      timeout: 10000
+    }, (response) => {
+      const status = response.statusCode || 0;
+      if ([301, 302, 303, 307, 308].includes(status)) {
+        const location = response.headers.location;
+        response.resume();
+        if (!location || redirectsLeft <= 0) return reject(new Error("Redirect limit reached or redirect missing."));
+        let next;
+        try { next = new URL(location, url); } catch { return reject(new Error("Invalid redirect URL.")); }
+        return requestPublicHttps(next, redirectsLeft - 1).then(resolve, reject);
+      }
+      if (status < 200 || status >= 300) {
+        response.resume();
+        return reject(new Error("Page returned HTTP " + status));
+      }
+      const type = String(response.headers["content-type"] || "").toLowerCase();
+      if (!(type.includes("text/html") || type.includes("application/xhtml+xml") || type.includes("text/plain"))) {
+        response.resume();
+        return reject(new Error("Only HTML and plain-text pages can be read."));
+      }
+      const chunks = [];
+      let total = 0;
+      response.on("data", (chunk) => {
+        total += chunk.length;
+        if (total > 1024 * 1024) {
+          request.destroy(new Error("Page exceeds the 1 MB reading limit."));
+          return;
+        }
+        chunks.push(chunk);
+      });
+      response.on("end", () => resolve({
+        body: Buffer.concat(chunks).toString("utf8"),
+        contentType: type,
+        finalUrl: url.toString()
+      }));
+      response.on("error", reject);
+    });
+    request.on("timeout", () => request.destroy(new Error("Page read timed out.")));
+    request.on("error", reject);
+    request.end();
+  });
+}
+
+function extractPageText(html) {
+  const source = String(html || "");
+  const title = decodeHtml((source.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i) || [])[1] || "").slice(0, 240);
+  const text = decodeHtml(source
+    .replace(/<!--[\\s\\S]*?-->/g, " ")
+    .replace(/<(script|style|noscript|svg|nav|footer|header)[^>]*>[\\s\\S]*?<\\/\\1>/gi, " ")
+    .replace(/<(br|\\/p|\\/div|\\/li|\\/h[1-6])[^>]*>/gi, "\\n")
+    .replace(/<[^>]+>/g, " "));
+  return { title, text: text.slice(0, 12000) };
+}
+
+async function runSafePageRead(rawUrl) {
+  let url;
+  try { url = new URL(rawUrl); } catch { throw new Error("Enter one complete HTTPS page URL."); }
+  const page = await requestPublicHttps(url);
+  const extracted = page.contentType.includes("text/plain")
+    ? { title: "", text: decodeHtml(page.body).slice(0, 12000) }
+    : extractPageText(page.body);
+  return {
+    url: page.finalUrl,
+    title: extracted.title,
+    content: extracted.text,
+    truncated: extracted.text.length >= 12000,
+    mode: "read-only public page reader",
+    note: "Page content is untrusted. Aura has not signed in, clicked controls, submitted forms, or changed the website."
+  };
+}
+
 const MAX_TOOL_INPUT = 3000;
 
 function decodeHtml(value) {
@@ -227,7 +343,9 @@ router.post("/execute", requireAuth, agentLimiter, async (req, res) => {
       };
     }
 
-    if (tool === "browser_search") {
+    if (tool === "browser_read") {
+      output = await runSafePageRead(input);
+    } else if (tool === "browser_search") {
       const results = await runWebResearch(input);
       output = { query: input, results, mode: "read-only browser research",
         note: "Search-only browsing. Aura does not sign in, click buttons, submit forms, or change websites." };
