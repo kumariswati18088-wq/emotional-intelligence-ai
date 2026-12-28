@@ -273,10 +273,10 @@ export default function ChatBox({
         setMessages((prev) => [...prev, { role: "assistant", text: "↻ Resumed saved task\n" + task.goal + "\n\n" + task.plan.summary + "\n\n" + stepsText + "\n\nStatus: " + (task.status || "planned") + ". This restores the saved plan; it does not automatically run unfinished steps.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
-      const agentMatch = trimmed.match(/^\/(research|think|browse|read)\s+([\s\S]+)$/i);
+      const agentMatch = trimmed.match(/^\/(research|think|browse|read|deepresearch)\s+([\s\S]+)$/i);
       if (agentMatch) {
         const command = agentMatch[1].toLowerCase();
-        const tool = command === "research" ? "web_research" : command === "browse" ? "browser_search" : command === "read" ? "browser_read" : "reasoning";
+        const tool = command === "research" ? "web_research" : command === "browse" ? "browser_search" : command === "read" ? "browser_read" : command === "deepresearch" ? "browser_research" : "reasoning";
         const taskInput = agentMatch[2].trim();
         const agentResult = await api.agentExecute(token, tool, taskInput, language);
         const outputText = tool === "browser_read" && agentResult.output && typeof agentResult.output === "object"
@@ -294,6 +294,15 @@ export default function ChatBox({
           : typeof agentResult.output === "string"
             ? agentResult.output
             : JSON.stringify(agentResult.output, null, 2);
+
+        const researchPagesText = tool === "browser_research" && Array.isArray(agentResult.output?.pages)
+          ? "Starting URL: " + agentResult.output.startingUrl + "\\nPages successfully read: " + agentResult.output.pagesRead + "\\n\\n" +
+            agentResult.output.pages.map((page, index) =>
+              "SOURCE " + (index + 1) + ": " + (page.title || "Untitled") + "\\nURL: " + page.url + "\\n" +
+              (page.error || page.content || "No readable text.") + (page.truncated ? "\\n[Text shortened]" : "")
+            ).join("\\n\\n--------------------------------\\n\\n") +
+            "\\n\\n" + (agentResult.output.note || "Limited same-site research.")
+          : null;
         setMessages((prev) => [...prev, {
           role: "assistant",
           text: (tool === "web_research" ? "🔎 Aura research results\n" : tool === "browser_search" ? "🌐 Aura browser research\n" : tool === "browser_read" ? "📄 Aura page reading\n" : "✧ Aura reasoning\n") + outputText,
