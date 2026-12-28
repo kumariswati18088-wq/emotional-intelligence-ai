@@ -259,9 +259,10 @@ export default function ChatBox({
         setMessages((prev) => [...prev, { role: "assistant", text: "↻ Resumed saved task\n" + task.goal + "\n\n" + task.plan.summary + "\n\n" + stepsText + "\n\nStatus: " + (task.status || "planned") + ". This restores the saved plan; it does not automatically run unfinished steps.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
-      const agentMatch = trimmed.match(/^\/(research|think)\s+([\s\S]+)$/i);
+      const agentMatch = trimmed.match(/^\/(research|think|browse)\s+([\s\S]+)$/i);
       if (agentMatch) {
-        const tool = agentMatch[1].toLowerCase() === "research" ? "web_research" : "reasoning";
+        const command = agentMatch[1].toLowerCase();
+        const tool = command === "research" ? "web_research" : command === "browse" ? "browser_search" : "reasoning";
         const taskInput = agentMatch[2].trim();
         const agentResult = await api.agentExecute(token, tool, taskInput, language);
         const outputText = typeof agentResult.output === "string"
@@ -269,7 +270,7 @@ export default function ChatBox({
           : JSON.stringify(agentResult.output, null, 2);
         setMessages((prev) => [...prev, {
           role: "assistant",
-          text: (tool === "web_research" ? "🔎 Aura research results\n" : "✧ Aura reasoning\n") + outputText,
+          text: (tool === "web_research" ? "🔎 Aura research results\n" : tool === "browser_search" ? "🌐 Aura browser research\n" : "✧ Aura reasoning\n") + outputText,
           agent: true,
         }].slice(-MAX_HISTORY_MESSAGES));
         return;
