@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api } from "../utils/api";
-import { saveAttachment, attachmentUrl } from "../utils/db";
+import { saveAttachment, attachmentUrl, saveAgentTask, getAgentTask, listAgentTasks } from "../utils/db";
 
 const ADMIN_TRIGGER_HINT_LENGTH = 20;
 const MAX_HISTORY_MESSAGES = 50;
@@ -231,6 +231,34 @@ export default function ChatBox({
     setAttachments([]);
 
     try {
+      const planMatch = trimmed.match(/^\/(?:plan|task)\s+([\s\S]+)$/i);
+      if (planMatch) {
+        const goal = planMatch[1].trim();
+        const planned = await api.agentPlan(token, goal, language);
+        const savedTask = await saveAgentTask({ id: planned.task.id, goal: planned.task.goal, plan: planned.plan, status: "planned", createdAt: planned.task.createdAt });
+        const stepsText = savedTask.plan.steps.map((step, index) => (index + 1) + ". " + step.title + " [" + step.tool + "]" + (step.requiresApproval ? " — approval required" : "") + "\n   " + step.detail).join("\n");
+        setMessages((prev) => [...prev, { role: "assistant", text: "🧭 Aura task saved on this device\nTask ID: " + savedTask.id + "\n\n" + savedTask.plan.summary + "\n\n" + stepsText + "\n\nStatus: " + savedTask.status + ". Use /resume " + savedTask.id + " to reopen this plan later. Planning only — no external action was performed.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        return;
+      }
+
+      if (/^\/tasks\s*$/i.test(trimmed)) {
+        const tasks = await listAgentTasks();
+        const taskText = tasks.length ? tasks.slice(0, 12).map((task, index) => (index + 1) + ". " + task.goal + "\n   ID: " + task.id + " | Status: " + (task.status || "planned")).join("\n\n") : "No saved tasks on this device yet. Create one with /plan followed by your goal.";
+        setMessages((prev) => [...prev, { role: "assistant", text: "📚 Saved Aura tasks (this device)\n\n" + taskText, agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        return;
+      }
+
+      const resumeMatch = trimmed.match(/^\/resume\s+([a-z0-9-]+)\s*$/i);
+      if (resumeMatch) {
+        const task = await getAgentTask(resumeMatch[1]);
+        if (!task) {
+          setMessages((prev) => [...prev, { role: "assistant", text: "I couldn’t find that task in this browser’s local task journal. Use /tasks to see saved task IDs.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+          return;
+        }
+        const stepsText = task.plan.steps.map((step, index) => (index + 1) + ". " + step.title + " [" + step.tool + "]" + (step.requiresApproval ? " — approval required" : "") + "\n   " + step.detail).join("\n");
+        setMessages((prev) => [...prev, { role: "assistant", text: "↻ Resumed saved task\n" + task.goal + "\n\n" + task.plan.summary + "\n\n" + stepsText + "\n\nStatus: " + (task.status || "planned") + ". This restores the saved plan; it does not automatically run unfinished steps.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        return;
+      }
       const agentMatch = trimmed.match(/^\/(research|think)\s+([\s\S]+)$/i);
       if (agentMatch) {
         const tool = agentMatch[1].toLowerCase() === "research" ? "web_research" : "reasoning";
