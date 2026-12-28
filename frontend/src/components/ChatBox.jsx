@@ -231,6 +231,22 @@ export default function ChatBox({
     setAttachments([]);
 
     try {
+      const agentMatch = trimmed.match(/^\/(research|think)\s+([\s\S]+)$/i);
+      if (agentMatch) {
+        const tool = agentMatch[1].toLowerCase() === "research" ? "web_research" : "reasoning";
+        const taskInput = agentMatch[2].trim();
+        const agentResult = await api.agentExecute(token, tool, taskInput, language);
+        const outputText = typeof agentResult.output === "string"
+          ? agentResult.output
+          : JSON.stringify(agentResult.output, null, 2);
+        setMessages((prev) => [...prev, {
+          role: "assistant",
+          text: (tool === "web_research" ? "🔎 Aura research results\n" : "✧ Aura reasoning\n") + outputText,
+          agent: true,
+        }].slice(-MAX_HISTORY_MESSAGES));
+        return;
+      }
+
       const result = await api.sendChat(token, {
         message: trimmed || "(shared an attachment)",
         language,
