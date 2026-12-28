@@ -286,11 +286,11 @@ export default function ChatBox({
               "",
               agentResult.output.content || "No readable page text was found.",
               agentResult.output.links?.length
-                ? "\\n\\nUseful links (same website):\\n" + agentResult.output.links.map((link, index) => (index + 1) + ". " + link.title + "\\n   " + link.url).join("\\n")
+                ? "\n\nUseful links (same website):\n" + agentResult.output.links.map((link, index) => (index + 1) + ". " + link.title + "\n   " + link.url).join("\n")
                 : "",
-              agentResult.output.truncated ? "\\n\\n[Page text shortened to fit the reading limit.]" : "",
-              "\\n\\n" + (agentResult.output.note || "Read-only page content.")
-            ].filter(Boolean).join("\\n")
+              agentResult.output.truncated ? "\n\n[Page text shortened to fit the reading limit.]" : "",
+              "\n\n" + (agentResult.output.note || "Read-only page content.")
+            ].filter(Boolean).join("\n")
           : typeof agentResult.output === "string"
             ? agentResult.output
             : JSON.stringify(agentResult.output, null, 2);
