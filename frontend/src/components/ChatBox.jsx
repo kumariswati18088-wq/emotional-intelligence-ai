@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api } from "../utils/api";
-import { saveAttachment, attachmentUrl, saveAgentTask, getAgentTask, listAgentTasks } from "../utils/db";
+import { saveAttachment, attachmentUrl, saveAgentTask, getAgentTask, listAgentTasks, updateAgentTask } from "../utils/db";
 
 const ADMIN_TRIGGER_HINT_LENGTH = 20;
 const MAX_HISTORY_MESSAGES = 50;
@@ -235,8 +235,8 @@ export default function ChatBox({
       if (planMatch) {
         const goal = planMatch[1].trim();
         const planned = await api.agentPlan(token, goal, language);
-        const savedTask = await saveAgentTask({ id: planned.task.id, goal: planned.task.goal, plan: planned.plan, status: "planned", createdAt: planned.task.createdAt });
-        const stepsText = savedTask.plan.steps.map((step, index) => (index + 1) + ". " + step.title + " [" + step.tool + "]" + (step.requiresApproval ? " — approval required" : "") + "\n   " + step.detail).join("\n");
+        const savedTask = await saveAgentTask({ id: planned.task.id, goal: planned.task.goal, plan: { ...planned.plan, steps: planned.plan.steps.map((step) => ({ ...step, status: "pending" })) }, status: "planned", createdAt: planned.task.createdAt });
+        const stepsText = savedTask.plan.steps.map((step, index) => (index + 1) + ". " + step.title + " [" + step.tool + "]" + (step.requiresApproval ? " — approval required" : "") + " — " + (step.status || "pending") + "\n   " + step.detail).join("\n");
         setMessages((prev) => [...prev, { role: "assistant", text: "🧭 Aura task saved on this device\nTask ID: " + savedTask.id + "\n\n" + savedTask.plan.summary + "\n\n" + stepsText + "\n\nStatus: " + savedTask.status + ". Use /resume " + savedTask.id + " to reopen this plan later. Planning only — no external action was performed.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
@@ -248,7 +248,7 @@ export default function ChatBox({
         return;
       }
 
-      const resumeMatch = trimmed.match(/^\/resume\s+([a-z0-9-]+)\s*$/i);
+      const doneMatch = trimmed.match(/^\/done\s+([a-z0-9-]+)\s+(\d+)\s*$/i);\n      if (doneMatch) {\n        const task = await getAgentTask(doneMatch[1]);\n        const stepNumber = Number(doneMatch[2]);\n        if (!task || stepNumber < 1 || stepNumber > task.plan.steps.length) {\n          setMessages((prev) => [...prev, { role: "assistant", text: "Task or step not found. Use /tasks, then /resume followed by the task ID.", agent: true }].slice(-MAX_HISTORY_MESSAGES));\n          return;\n        }\n        const steps = task.plan.steps.map((step, index) => index === stepNumber - 1 ? { ...step, status: "completed" } : step);\n        const status = steps.every((step) => step.status === "completed") ? "completed" : "in_progress";\n        await updateAgentTask(task.id, { plan: { ...task.plan, steps }, status });\n        setMessages((prev) => [...prev, { role: "assistant", text: "Marked step " + stepNumber + " as completed. Task status: " + status + ". Use /resume " + task.id + " to see progress.", agent: true }].slice(-MAX_HISTORY_MESSAGES));\n        return;\n      }\n      const resumeMatch = trimmed.match(/^\/resume\s+([a-z0-9-]+)\s*$/i);
       if (resumeMatch) {
         const task = await getAgentTask(resumeMatch[1]);
         if (!task) {
