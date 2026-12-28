@@ -136,7 +136,7 @@ ${goal}
 });
 
 
-const EXECUTABLE_TOOLS = new Set(["reasoning", "web_research"]);
+const EXECUTABLE_TOOLS = new Set(["reasoning", "web_research", "browser_search"]);
 const MAX_TOOL_INPUT = 3000;
 
 function decodeHtml(value) {
@@ -227,6 +227,11 @@ router.post("/execute", requireAuth, agentLimiter, async (req, res) => {
       };
     }
 
+    if (tool === "browser_search") {
+      const results = await runWebResearch(input);
+      output = { query: input, results, mode: "read-only browser research",
+        note: "Search-only browsing. Aura does not sign in, click buttons, submit forms, or change websites." };
+    }
     return res.json({
       execution: { id: executionId, tool, status: "completed", completedAt: new Date().toISOString() },
       output,
