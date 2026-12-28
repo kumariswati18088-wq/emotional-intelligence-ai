@@ -23,6 +23,7 @@ const authRoutes = require("./routes/auth");
 const chatRoutes = require("./routes/chat");
 const heygenRoutes = require("./routes/heygen");
 const adminRoutes = require("./routes/admin");
+const agentRoutes = require("./routes/agent");
 
 const app = express();
 
@@ -42,6 +43,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/chat", chatRoutes);
 app.use("/api/heygen", heygenRoutes);
 app.use("/api/admin", adminRoutes);
+app.use("/api/agent", agentRoutes);
 
 // Central error handler
 app.use((err, _req, res, _next) => {
