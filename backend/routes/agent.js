@@ -159,7 +159,7 @@ async function requestPublicHttps(url, redirectsLeft = 3) {
   if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443")) {
     throw new Error("Only public HTTPS pages on the standard port are supported.");
   }
-  const hostname = url.hostname.toLowerCase().replace(/\\.$/, "");
+  const hostname = url.hostname.toLowerCase().replace(/\.$/, "");
   if (!hostname || hostname === "localhost" || hostname.endsWith(".localhost") || net.isIP(hostname)) {
     throw new Error("This hostname is not allowed.");
   }
@@ -227,11 +227,11 @@ async function requestPublicHttps(url, redirectsLeft = 3) {
 
 function extractPageText(html) {
   const source = String(html || "");
-  const title = decodeHtml((source.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i) || [])[1] || "").slice(0, 240);
+  const title = decodeHtml((source.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || "").slice(0, 240);
   const text = decodeHtml(source
-    .replace(/<!--[\\s\\S]*?-->/g, " ")
-    .replace(/<(script|style|noscript|svg|nav|footer|header)[^>]*>[\\s\\S]*?<\\/\\1>/gi, " ")
-    .replace(/<(br|\\/p|\\/div|\\/li|\\/h[1-6])[^>]*>/gi, "\\n")
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<(script|style|noscript|svg|nav|footer|header)[^>]*>[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<(br|\/p|\/div|\/li|\/h[1-6])[^>]*>/gi, "\n")
     .replace(/<[^>]+>/g, " "));
   return { title, text: text.slice(0, 12000) };
 }
