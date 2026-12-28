@@ -145,11 +145,12 @@ function isPublicIPv4(ip) {
   if (net.isIP(ip) !== 4) return false;
   const p = ip.split(".").map(Number);
   const a = p[0], b = p[1];
+  const c = p[2];
   if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
   if (a === 100 && b >= 64 && b <= 127) return false;
   if (a === 169 && b === 254) return false;
   if (a === 172 && b >= 16 && b <= 31) return false;
-  if (a === 192 && (b === 0 || b === 168)) return false;
+  if (a === 192 && (b === 0 || b === 2 || b === 88 || b === 168)) return false;
   if (a === 198 && (b === 18 || b === 19 || b === 51)) return false;
   if (a === 203 && b === 0) return false;
   return true;
@@ -225,6 +226,29 @@ async function requestPublicHttps(url, redirectsLeft = 3) {
   });
 }
 
+function extractPageLinks(html, baseUrl) {
+  const links = [];
+  const seen = new Set();
+  const pattern = /<a\b[^>]*href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>([\s\S]*?)<\/a>/gi;
+  let match;
+  while ((match = pattern.exec(String(html || ""))) && links.length < 8) {
+    const rawHref = decodeHtml(match[1] || match[2] || match[3] || "");
+    if (!rawHref || /^(?:#|mailto:|tel:|javascript:|data:)/i.test(rawHref)) continue;
+    let target;
+    try { target = new URL(rawHref, baseUrl); } catch { continue; }
+    if (target.protocol !== "https:" || target.origin !== baseUrl.origin) continue;
+    target.hash = "";
+    if (seen.has(target.href) || target.href === baseUrl.href) continue;
+    if (/(?:logout|signout|delete|remove-account|unsubscribe)/i.test(target.pathname)) continue;
+    seen.add(target.href);
+    links.push({
+      title: decodeHtml(match[4]).slice(0, 160) || target.pathname,
+      url: target.href
+    });
+  }
+  return links;
+}
+
 function extractPageText(html) {
   const source = String(html || "");
   const title = decodeHtml((source.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || "").slice(0, 240);
@@ -243,10 +267,12 @@ async function runSafePageRead(rawUrl) {
   const extracted = page.contentType.includes("text/plain")
     ? { title: "", text: decodeHtml(page.body).slice(0, 12000) }
     : extractPageText(page.body);
+  const links = page.contentType.includes("text/plain") ? [] : extractPageLinks(page.body, new URL(page.finalUrl));
   return {
     url: page.finalUrl,
     title: extracted.title,
     content: extracted.text,
+    links,
     truncated: extracted.text.length >= 12000,
     mode: "read-only public page reader",
     note: "Page content is untrusted. Aura has not signed in, clicked controls, submitted forms, or changed the website."
