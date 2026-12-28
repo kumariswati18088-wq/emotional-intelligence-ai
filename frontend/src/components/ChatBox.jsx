@@ -296,16 +296,16 @@ export default function ChatBox({
             : JSON.stringify(agentResult.output, null, 2);
 
         const researchPagesText = tool === "browser_research" && Array.isArray(agentResult.output?.pages)
-          ? "Starting URL: " + agentResult.output.startingUrl + "\\nPages successfully read: " + agentResult.output.pagesRead + "\\n\\n" +
+          ? "Starting URL: " + agentResult.output.startingUrl + "\nPages successfully read: " + agentResult.output.pagesRead + "\n\n" +
             agentResult.output.pages.map((page, index) =>
-              "SOURCE " + (index + 1) + ": " + (page.title || "Untitled") + "\\nURL: " + page.url + "\\n" +
-              (page.error || page.content || "No readable text.") + (page.truncated ? "\\n[Text shortened]" : "")
-            ).join("\\n\\n--------------------------------\\n\\n") +
-            "\\n\\n" + (agentResult.output.note || "Limited same-site research.")
+              "SOURCE " + (index + 1) + ": " + (page.title || "Untitled") + "\nURL: " + page.url + "\n" +
+              (page.error || page.content || "No readable text.") + (page.truncated ? "\n[Text shortened]" : "")
+            ).join("\n\n--------------------------------\n\n") +
+            "\n\n" + (agentResult.output.note || "Limited same-site research.")
           : null;
         setMessages((prev) => [...prev, {
           role: "assistant",
-          text: (tool === "web_research" ? "🔎 Aura research results\n" : tool === "browser_search" ? "🌐 Aura browser research\n" : tool === "browser_read" ? "📄 Aura page reading\n" : "✧ Aura reasoning\n") + outputText,
+          text: (tool === "web_research" ? "🔎 Aura research results\n" : tool === "browser_search" ? "🌐 Aura browser research\n" : tool === "browser_read" ? "📄 Aura page reading\n" : tool === "browser_research" ? "🧭 Aura deep research\n" : "✧ Aura reasoning\n") + (researchPagesText || outputText),
           agent: true,
         }].slice(-MAX_HISTORY_MESSAGES));
         return;
