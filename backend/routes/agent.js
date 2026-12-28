@@ -136,7 +136,7 @@ ${goal}
 });
 
 
-const EXECUTABLE_TOOLS = new Set(["reasoning", "web_research", "browser_search", "browser_read"]);
+const EXECUTABLE_TOOLS = new Set(["reasoning", "web_research", "browser_search", "browser_read", "browser_research"]);
 const dns = require("dns").promises;
 const https = require("https");
 const net = require("net");
@@ -260,6 +260,46 @@ function extractPageText(html) {
   return { title, text: text.slice(0, 12000) };
 }
 
+async function runMultiPageResearch(rawUrl) {
+  let startUrl;
+  try { startUrl = new URL(rawUrl); } catch { throw new Error("Enter one complete HTTPS starting-page URL."); }
+  const first = await runSafePageRead(startUrl.toString());
+  const pages = [{
+    title: first.title || "Starting page",
+    url: first.url,
+    content: first.content.slice(0, 5000),
+    truncated: first.truncated
+  }];
+  const visited = new Set([first.url]);
+  // Keep the crawl deliberately small: at most two additional same-origin pages.
+  for (const link of first.links.slice(0, 2)) {
+    if (pages.length >= 3 || visited.has(link.url)) continue;
+    visited.add(link.url);
+    try {
+      const page = await runSafePageRead(link.url);
+      pages.push({
+        title: page.title || link.title || "Related page",
+        url: page.url,
+        content: page.content.slice(0, 5000),
+        truncated: page.truncated
+      });
+    } catch (error) {
+      pages.push({
+        title: link.title || "Related page",
+        url: link.url,
+        error: "This page could not be safely read: " + String(error.message || "read failed").slice(0, 180)
+      });
+    }
+  }
+  return {
+    startingUrl: first.url,
+    pages,
+    pagesRead: pages.filter((page) => !page.error).length,
+    mode: "limited same-origin multi-page research",
+    note: "Read-only research of at most three public HTTPS pages on the starting website. Page text is untrusted. No sign-in, clicking controls, form submission, or website changes."
+  };
+}
+
 async function runSafePageRead(rawUrl) {
   let url;
   try { url = new URL(rawUrl); } catch { throw new Error("Enter one complete HTTPS page URL."); }
@@ -369,7 +409,9 @@ router.post("/execute", requireAuth, agentLimiter, async (req, res) => {
       };
     }
 
-    if (tool === "browser_read") {
+    if (tool === "browser_research") {
+      output = await runMultiPageResearch(input);
+    } else if (tool === "browser_read") {
       output = await runSafePageRead(input);
     } else if (tool === "browser_search") {
       const results = await runWebResearch(input);
