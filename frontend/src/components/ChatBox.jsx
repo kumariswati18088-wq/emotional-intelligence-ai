@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api } from "../utils/api";
-import { saveAttachment, attachmentUrl, saveAgentTask, getAgentTask, listAgentTasks, updateAgentTask } from "../utils/db";
+import { saveAttachment, attachmentUrl, saveAgentTask, getAgentTask, listAgentTasks, updateAgentTask, saveAgentFile, getAgentFile, listAgentFiles, deleteAgentFile } from "../utils/db";
 
 const ADMIN_TRIGGER_HINT_LENGTH = 20;
 const MAX_HISTORY_MESSAGES = 50;
@@ -231,6 +231,48 @@ export default function ChatBox({
     setAttachments([]);
 
     try {
+      if (/^\/files\s*$/i.test(trimmed)) {
+        const files = await listAgentFiles();
+        const fileText = files.length ? files.map((file, index) => (index + 1) + ". " + file.name + " (" + file.size + " bytes)").join("\n") : "No workspace files yet. Create one with /file-write filename.txt | your content";
+        setMessages((prev) => [...prev, { role: "assistant", text: "🗂️ Aura local workspace\n" + fileText + "\n\nFiles stay in this browser/device.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        return;
+      }
+      const fileWriteMatch = trimmed.match(/^\/file-write\s+([^|]+)\|([\s\S]*)$/i);
+      if (fileWriteMatch) {
+        const file = await saveAgentFile(fileWriteMatch[1].trim(), fileWriteMatch[2].trimStart());
+        setMessages((prev) => [...prev, { role: "assistant", text: "Saved " + file.name + " (" + file.size + " bytes) in Aura's local workspace. Use /file-read " + file.name + " to view it.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        return;
+      }
+      const fileReadMatch = trimmed.match(/^\/file-read\s+([^\s]+)\s*$/i);
+      if (fileReadMatch) {
+        const file = await getAgentFile(fileReadMatch[1]);
+        setMessages((prev) => [...prev, { role: "assistant", text: file ? "📄 " + file.name + "\n\n" + file.content : "File not found. Use /files to list saved files.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        return;
+      }
+      const fileDeleteMatch = trimmed.match(/^\/file-delete\s+([^\s]+)\s+CONFIRM\s*$/i);
+      if (fileDeleteMatch) {
+        await deleteAgentFile(fileDeleteMatch[1]);
+        setMessages((prev) => [...prev, { role: "assistant", text: "Deleted " + fileDeleteMatch[1] + " from this device's local workspace.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        return;
+      }
+      const fileExportMatch = trimmed.match(/^\/file-export\s+([^\s]+)\s*$/i);
+      if (fileExportMatch) {
+        const file = await getAgentFile(fileExportMatch[1]);
+        if (!file) {
+          setMessages((prev) => [...prev, { role: "assistant", text: "File not found. Use /files to list saved files.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+          return;
+        }
+        const blob = new Blob([file.content], { type: "text/plain;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = file.name;
+        anchor.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setMessages((prev) => [...prev, { role: "assistant", text: "Export requested for " + file.name + ".", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        return;
+      }
+
       const planMatch = trimmed.match(/^\/(?:plan|task)\s+([\s\S]+)$/i);
       if (planMatch) {
         const goal = planMatch[1].trim();
