@@ -276,10 +276,12 @@ export default function ChatBox({
       const agentMatch = trimmed.match(/^\/(research|think|browse|read|deepresearch)\s+([\s\S]+)$/i);
       if (agentMatch) {
         const command = agentMatch[1].toLowerCase();
-        const tool = command === "research" ? "web_research" : command === "browse" ? "browser_search" : command === "read" ? "browser_read" : command === "deepresearch" ? "browser_research" : "reasoning";
+        const tool = command === "research" ? "web_research" : command === "browse" ? "browser_search" : command === "read" ? "browser_read" : command === "deepresearch" ? "browser_research" : command === "team" ? "multi_agent" : "reasoning";
         const taskInput = agentMatch[2].trim();
         const agentResult = await api.agentExecute(token, tool, taskInput, language);
-        const outputText = tool === "browser_read" && agentResult.output && typeof agentResult.output === "object"
+        const outputText = tool === "multi_agent" && agentResult.output && typeof agentResult.output === "object"
+          ? [agentResult.output.finalAnswer || "The agent team did not return a final synthesis.", "", "Specialist passes:", ...(Array.isArray(agentResult.output.agents) ? agentResult.output.agents.map((agent) => "- " + agent.name + " (" + agent.status + "): " + agent.analysis) : []), "", agentResult.output.control?.note || "No external action was executed."].join("\\n")
+          : tool === "browser_read" && agentResult.output && typeof agentResult.output === "object"
           ? [
               agentResult.output.title ? "Title: " + agentResult.output.title : "",
               "URL: " + (agentResult.output.url || taskInput),
