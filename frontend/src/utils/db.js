@@ -6,15 +6,19 @@ import { openDB } from "idb";
 const DB_NAME = "ei-companion-media";
 const STORE_NAME = "attachments";
 const TASK_STORE_NAME = "agentTasks";
+const AGENT_FILE_STORE_NAME = "agentFiles";
 
 async function getDb() {
-  return openDB(DB_NAME, 2, {
+  return openDB(DB_NAME, 3, {
     upgrade(db) {
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME, { keyPath: "id" });
       }
       if (!db.objectStoreNames.contains(TASK_STORE_NAME)) {
         db.createObjectStore(TASK_STORE_NAME, { keyPath: "id" });
+      }
+      if (!db.objectStoreNames.contains(AGENT_FILE_STORE_NAME)) {
+        db.createObjectStore(AGENT_FILE_STORE_NAME, { keyPath: "name" });
       }
     },
   });
@@ -81,4 +85,35 @@ export async function updateAgentTask(id, updates) {
   const record = { ...current, ...updates, updatedAt: new Date().toISOString() };
   await db.put(TASK_STORE_NAME, record);
   return record;
+}
+
+
+// Text-only agent workspace, stored locally in this browser.
+const MAX_AGENT_FILE_BYTES = 1024 * 1024;
+function normalizeAgentFileName(name) {
+  const value = String(name || '').trim();
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(value) || value === '.' || value === '..') throw new Error('Use a simple file name (letters, numbers, dot, dash, underscore; max 80 characters).');
+  return value;
+}
+export async function saveAgentFile(name, content) {
+  const safeName = normalizeAgentFileName(name);
+  const text = String(content ?? '');
+  const size = new Blob([text]).size;
+  if (size > MAX_AGENT_FILE_BYTES) throw new Error('Text files are limited to 1 MB.');
+  const db = await getDb();
+  const record = { name: safeName, content: text, size, updatedAt: new Date().toISOString() };
+  await db.put(AGENT_FILE_STORE_NAME, record);
+  return record;
+}
+export async function getAgentFile(name) {
+  const db = await getDb();
+  return db.get(AGENT_FILE_STORE_NAME, normalizeAgentFileName(name));
+}
+export async function listAgentFiles() {
+  const db = await getDb();
+  return db.getAll(AGENT_FILE_STORE_NAME);
+}
+export async function deleteAgentFile(name) {
+  const db = await getDb();
+  return db.delete(AGENT_FILE_STORE_NAME, normalizeAgentFileName(name));
 }
