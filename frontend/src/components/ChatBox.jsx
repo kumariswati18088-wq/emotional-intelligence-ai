@@ -315,6 +315,20 @@ export default function ChatBox({
         setMessages((prev) => [...prev, { role: "assistant", text: "↻ Resumed saved task\n" + task.goal + "\n\n" + task.plan.summary + "\n\n" + stepsText + "\n\nStatus: " + (task.status || "planned") + ". This restores the saved plan; it does not automatically run unfinished steps.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
+      const codeMatch = trimmed.match(/^\/code\s+([^|]+)\|([\s\S]+)$/i);
+      if (codeMatch) {
+        const fileName = codeMatch[1].trim();
+        const requestText = codeMatch[2].trim();
+        const generated = await api.agentExecute(token, "code_generate", fileName + " | " + requestText, language);
+        const artifact = generated.output;
+        if (!artifact || typeof artifact.code !== "string") throw new Error("Aura did not return a valid code file.");
+        const saved = await saveAgentFile(artifact.fileName || fileName, artifact.code);
+        const checks = Array.isArray(artifact.checks) && artifact.checks.length ? "\n\nSuggested checks:\n- " + artifact.checks.join("\n- ") : "";
+        const limitations = Array.isArray(artifact.limitations) && artifact.limitations.length ? "\n\nLimitations:\n- " + artifact.limitations.join("\n- ") : "";
+        setMessages((prev) => [...prev, { role: "assistant", text: "🧑‍💻 Code file generated and saved locally\nFile: " + saved.name + "\nLanguage: " + (artifact.language || "text") + "\nSize: " + saved.size + " bytes\n\n" + (artifact.explanation || "Code generated.") + checks + limitations + "\n\nExecution status: NOT RUN. No secure code sandbox is enabled. Use /file-read " + saved.name + " to inspect it or /file-export " + saved.name + " to download it.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        return;
+      }
+
       const agentMatch = trimmed.match(/^\/(research|think|browse|read|deepresearch|team)\s+([\s\S]+)$/i);
       if (agentMatch) {
         const command = agentMatch[1].toLowerCase();
