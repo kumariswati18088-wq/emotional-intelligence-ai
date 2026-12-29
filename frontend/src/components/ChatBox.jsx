@@ -315,6 +315,25 @@ export default function ChatBox({
         setMessages((prev) => [...prev, { role: "assistant", text: "↻ Resumed saved task\n" + task.goal + "\n\n" + task.plan.summary + "\n\n" + stepsText + "\n\nStatus: " + (task.status || "planned") + ". This restores the saved plan; it does not automatically run unfinished steps.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
+      const fixMatch = trimmed.match(/^\/fix\s+([^|]+)\|([\s\S]+)$/i);
+      if (fixMatch) {
+        const fileName = fixMatch[1].trim();
+        const issue = fixMatch[2].trim();
+        const file = await getAgentFile(fileName);
+        if (!file) throw new Error("File not found in Aura local workspace. Use /files to list files.");
+        if (!issue) throw new Error("Describe the bug or correction needed after the | symbol.");
+        const fixed = await api.agentExecute(token, "code_fix", file.name + " | ISSUE: " + issue + "\nSOURCE CODE:\n" + file.content, language);
+        const artifact = fixed.output || {};
+        if (typeof artifact.code !== "string" || !artifact.code.trim()) throw new Error("Aura did not return a corrected source file.");
+        const dot = file.name.lastIndexOf(".");
+        const fixedName = dot > 0 ? file.name.slice(0,dot) + ".fixed" + file.name.slice(dot) : file.name + ".fixed";
+        const saved = await saveAgentFile(fixedName, artifact.code);
+        const changes = Array.isArray(artifact.changes) && artifact.changes.length ? artifact.changes.map((item,index)=>(index+1)+". "+item).join("\n") : "No detailed change list returned."; 
+        const risks = Array.isArray(artifact.risks) && artifact.risks.length ? "\n\nRisks to review:\n- " + artifact.risks.join("\n- ") : "";
+        const checks = Array.isArray(artifact.recommendedChecks) && artifact.recommendedChecks.length ? "\n\nRecommended checks:\n- " + artifact.recommendedChecks.join("\n- ") : "";
+        setMessages((prev) => [...prev, { role:"assistant", text:"🛠️ Aura correction draft created\nOriginal (unchanged): " + file.name + "\nNew file: " + saved.name + "\n\nSummary:\n" + (artifact.summary || "Correction draft created.") + "\n\nChanges:\n" + changes + risks + checks + "\n\nStatus: NOT EXECUTED / NOT TESTED. Review with /review " + saved.name + " and /test " + saved.name + " before replacing the original.", agent:true }].slice(-MAX_HISTORY_MESSAGES));
+        return;
+      }
       const testMatch = trimmed.match(/^\/test\s+([^\s]+)\s*$/i);
       if (testMatch) {
         const file = await getAgentFile(testMatch[1]);
