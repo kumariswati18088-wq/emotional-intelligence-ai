@@ -315,6 +315,23 @@ export default function ChatBox({
         setMessages((prev) => [...prev, { role: "assistant", text: "↻ Resumed saved task\n" + task.goal + "\n\n" + task.plan.summary + "\n\n" + stepsText + "\n\nStatus: " + (task.status || "planned") + ". This restores the saved plan; it does not automatically run unfinished steps.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
+      const reviewMatch = trimmed.match(/^\/review\s+([^\s]+)\s*$/i);
+      if (reviewMatch) {
+        const file = await getAgentFile(reviewMatch[1]);
+        if (!file) throw new Error("File not found in Aura's local workspace. Use /files to list files.");
+        const reviewed = await api.agentExecute(token, "code_review", file.name + " | " + file.content, language);
+        const report = reviewed.output || {};
+        const issueText = Array.isArray(report.issues) && report.issues.length
+          ? report.issues.map((issue, index) => (index + 1) + ". [" + String(issue.severity || "info").toUpperCase() + "] " + issue.title + "\n" + issue.detail + (issue.suggestion ? "\nSuggestion: " + issue.suggestion : "")).join("\n\n")
+          : "No AI issues were returned.";
+        const staticText = Array.isArray(report.staticFindings) && report.staticFindings.length
+          ? report.staticFindings.map((issue, index) => (index + 1) + ". [" + issue.severity.toUpperCase() + "] " + issue.title + "\n" + issue.detail).join("\n\n")
+          : "No heuristic patterns were flagged.";
+        const testText = Array.isArray(report.recommendedTests) && report.recommendedTests.length ? "\n\nRecommended tests:\n- " + report.recommendedTests.join("\n- ") : "";
+        setMessages((prev) => [...prev, { role: "assistant", text: "🔍 Aura code review: " + file.name + "\n\nSummary:\n" + (report.summary || "Review completed.") + "\n\nAI review findings:\n" + issueText + "\n\nStatic checks:\n" + staticText + testText + "\n\nNo code was executed. This review cannot guarantee security or correctness.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        return;
+      }
+
       const codeMatch = trimmed.match(/^\/code\s+([^|]+)\|([\s\S]+)$/i);
       if (codeMatch) {
         const fileName = codeMatch[1].trim();
