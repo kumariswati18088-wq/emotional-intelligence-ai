@@ -280,7 +280,7 @@ export default function ChatBox({
         const taskInput = agentMatch[2].trim();
         const agentResult = await api.agentExecute(token, tool, taskInput, language);
         const outputText = tool === "multi_agent" && agentResult.output && typeof agentResult.output === "object"
-          ? [agentResult.output.finalAnswer || "The agent team did not return a final synthesis.", "", "Specialist passes:", ...(Array.isArray(agentResult.output.agents) ? agentResult.output.agents.map((agent) => "- " + agent.name + " (" + agent.status + "): " + agent.analysis) : []), "", agentResult.output.control?.note || "No external action was executed."].join("\\n")
+          ? [agentResult.output.finalAnswer || "The agent team did not return a final synthesis.", "", "Specialist passes:", ...(Array.isArray(agentResult.output.agents) ? agentResult.output.agents.map((agent) => "- " + agent.name + " (" + agent.status + "): " + agent.analysis) : []), "", agentResult.output.control?.note || "No external action was executed."].join("\n")
           : tool === "browser_read" && agentResult.output && typeof agentResult.output === "object"
           ? [
               agentResult.output.title ? "Title: " + agentResult.output.title : "",
