@@ -315,6 +315,18 @@ export default function ChatBox({
         setMessages((prev) => [...prev, { role: "assistant", text: "↻ Resumed saved task\n" + task.goal + "\n\n" + task.plan.summary + "\n\n" + stepsText + "\n\nStatus: " + (task.status || "planned") + ". This restores the saved plan; it does not automatically run unfinished steps.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
+      const testMatch = trimmed.match(/^\/test\s+([^\s]+)\s*$/i);
+      if (testMatch) {
+        const file = await getAgentFile(testMatch[1]);
+        if (!file) throw new Error("File not found in Aura local workspace. Use /files to list files.");
+        const tested = await api.agentExecute(token, "code_testplan", file.name + " | " + file.content, language);
+        const report = tested.output || {};
+        const staticText = Array.isArray(report.staticFindings) && report.staticFindings.length ? report.staticFindings.map((item,index)=>(index+1)+". ["+String(item.severity || "info").toUpperCase()+"] "+item.title+"\n"+item.detail).join("\n\n") : "No heuristic patterns were flagged."; 
+        const casesText = Array.isArray(report.testCases) && report.testCases.length ? report.testCases.map((item,index)=>(index+1)+". ["+String(item.priority || "medium").toUpperCase()+"] "+item.name+" ("+item.type+")\nSteps: "+(item.steps || []).join(" → ")+"\nExpected: "+item.expected+"\nStatus: NOT RUN").join("\n\n") : "No test cases were returned."; 
+        const bugsText = Array.isArray(report.likelyBugs) && report.likelyBugs.length ? report.likelyBugs.map((item,index)=>(index+1)+". ["+String(item.severity || "low").toUpperCase()+"] "+item.title+"\n"+item.reason+"\nSuggestion: "+item.suggestion).join("\n\n") : "No likely bugs were returned by AI analysis."; 
+        setMessages((prev) => [...prev, { role: "assistant", text: "🧪 Aura automated test analysis: " + file.name + "\n\nSummary:\n" + (report.summary || "Test plan prepared.") + "\n\nStatic checks:\n" + staticText + "\n\nGenerated test cases (not executed):\n" + casesText + "\n\nPotential bugs:\n" + bugsText + "\n\n" + (report.note || "No code was executed."), agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        return;
+      }
       const reviewMatch = trimmed.match(/^\/review\s+([^\s]+)\s*$/i);
       if (reviewMatch) {
         const file = await getAgentFile(reviewMatch[1]);
