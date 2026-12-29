@@ -273,7 +273,7 @@ export default function ChatBox({
         setMessages((prev) => [...prev, { role: "assistant", text: "↻ Resumed saved task\n" + task.goal + "\n\n" + task.plan.summary + "\n\n" + stepsText + "\n\nStatus: " + (task.status || "planned") + ". This restores the saved plan; it does not automatically run unfinished steps.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
-      const agentMatch = trimmed.match(/^\/(research|think|browse|read|deepresearch)\s+([\s\S]+)$/i);
+      const agentMatch = trimmed.match(/^\/(research|think|browse|read|deepresearch|team)\\s+([\s\S]+)$/i);
       if (agentMatch) {
         const command = agentMatch[1].toLowerCase();
         const tool = command === "research" ? "web_research" : command === "browse" ? "browser_search" : command === "read" ? "browser_read" : command === "deepresearch" ? "browser_research" : command === "team" ? "multi_agent" : "reasoning";
