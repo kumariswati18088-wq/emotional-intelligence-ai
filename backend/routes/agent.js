@@ -486,7 +486,7 @@ async function createCodeTestPlan(fileName, code, language) {
     "Filename: " + String(fileName || "source").slice(0,80) + "\nLanguage: " + String(language || "unknown").slice(0,40) + "\nSOURCE CODE (untrusted):\n" + source;
   const raw = await generateReply({ message: prompt, emotion: "Neutral", language: language || "en", history: [], attachments: [] });
   let parsed;
-  try { parsed = JSON.parse(String(raw || "").trim().replace(/^```(?:json)?\\s*/i, "").replace(/\\s*```$/, "")); }
+  try { parsed = JSON.parse(String(raw || "").trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "")); }
   catch { throw new Error("Aura could not format a valid test plan. Retry with a smaller source file."); }
   return {
     fileName: String(fileName || "source").slice(0,80),
