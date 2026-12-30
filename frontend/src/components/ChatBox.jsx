@@ -35,7 +35,7 @@ function runCodeInSandbox(source, timeoutMs = 2000) {
         }
       })();
     `;
-    frame.srcdoc = '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; connect-src \'none\'; img-src data:; style-src \'unsafe-inline\'; form-action \'none\'; base-uri \'none\'"><script>' + script.replace(/<\\/script/gi, '<\\\\/script') + '<\\/script>';
+    frame.srcdoc = '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; connect-src \'none\'; img-src data:; style-src \'unsafe-inline\'; form-action \'none\'; base-uri \'none\'"><script>' + script.replace(/<\/script/gi, '<\\/script') + '</script>';
     const cleanup = () => {
       window.removeEventListener("message", onMessage);
       clearTimeout(timer);
@@ -444,7 +444,7 @@ export default function ChatBox({
         if (!steps.length || steps.length > 5 || steps.some((step) => step.length > 300)) throw new Error("Add 1–5 steps, each up to 300 characters. Optional first part: when=contains:keyword");
         const workflow = { id: "wf-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7), event, condition, action: "notify-sequence", steps: steps.map((message) => ({ message })), currentStep: -1, runStatus: "idle", enabled: true, createdAt: new Date().toISOString() };
         await saveAgentWorkflow(workflow);
-        setMessages((prev) => [...prev, { role: "assistant", text: "⚙️ Conditional workflow saved. Trigger: " + event + (condition ? "\\nCondition: event text contains '" + condition.value + "'" : "\\nCondition: any matching event") + "\\n" + steps.map((step, index) => (index + 1) + ". " + step).join("\\n") + "\\n\nEach step pauses for your approval. Actions are local messages/notifications only.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        setMessages((prev) => [...prev, { role: "assistant", text: "⚙️ Conditional workflow saved. Trigger: " + event + (condition ? "\\nCondition: event text contains '" + condition.value + "'" : "\\nCondition: any matching event") + "\\n" + steps.map((step, index) => (index + 1) + ". " + step).join("\n") + "\\n\nEach step pauses for your approval. Actions are local messages/notifications only.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
       if (/^\/workflows\s*$/i.test(trimmed)) {
@@ -673,18 +673,18 @@ export default function ChatBox({
         return;
       }
 
-      const runMatch = trimmed.match(/^\\/run\\s+([a-zA-Z0-9][a-zA-Z0-9._-]{0,79})$/i);
+      const runMatch = trimmed.match(/^\/run\s+([a-zA-Z0-9][a-zA-Z0-9._-]{0,79})$/i);
       if (runMatch) {
         const file = await getAgentFile(runMatch[1]);
         if (!file) throw new Error("File not found. Use /files to see saved workspace files.");
-        if (!/\\.(?:js|mjs|cjs)$/i.test(file.name)) throw new Error("Only JavaScript files (.js, .mjs, .cjs) can run in this sandbox.");
+        if (!/\.(?:js|mjs|cjs)$/i.test(file.name)) throw new Error("Only JavaScript files (.js, .mjs, .cjs) can run in this sandbox.");
         if (file.content.length > 20000) throw new Error("Sandbox accepts source files up to 20,000 characters.");
         const result = await runCodeInSandbox(file.content, 2000);
         const logs = (result.logs || []).slice(0, 100).join("\\n") || "(no console output)";
         setMessages((prev) => [...prev, { role: "assistant", text: "🧪 Aura isolated JavaScript sandbox\\nFile: " + file.name + "\\n\\nConsole:\\n" + logs + "\\n\\nResult: " + (result.result || "undefined") + "\\n\\nSafety: isolated opaque-origin iframe; network connections blocked by CSP; no filesystem or backend access. This is browser-side execution only.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
-      if (/^\\/run\\s*$/i.test(trimmed)) throw new Error("Usage: /run filename.js");
+      if (/^\/run\s*$/i.test(trimmed)) throw new Error("Usage: /run filename.js");
       
       const agentMatch = trimmed.match(/^\/(research|think|browse|read|inspect|sources|deepresearch|team)\s+([\s\S]+)$/i);
       if (agentMatch) {
