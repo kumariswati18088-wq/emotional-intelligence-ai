@@ -136,7 +136,7 @@ ${goal}
 });
 
 
-const EXECUTABLE_TOOLS = new Set(["reasoning", "web_research", "browser_search", "browser_read", "browser_research", "multi_agent", "code_generate", "code_review", "code_testplan", "code_fix", "project_qa"]);
+const EXECUTABLE_TOOLS = new Set(["reasoning", "web_research", "browser_search", "browser_read", "browser_research", "multi_agent", "code_generate", "code_review", "code_testplan", "code_fix", "project_qa", "dependency_audit"]);
 const dns = require("dns").promises;
 const https = require("https");
 const net = require("net");
@@ -552,6 +552,64 @@ SOURCE CODE:
 }
 
 
+
+function analyzeDependencies(rawInput) {
+  let files;
+  try { files = JSON.parse(rawInput); } catch { throw new Error("Dependency analysis expects a JSON list of workspace files."); }
+  if (!Array.isArray(files) || !files.length || files.length > 12) throw new Error("Supply between 1 and 12 workspace files.");
+  const manifests = [];
+  const sourceFiles = [];
+  for (const item of files) {
+    const name = String(item?.name || "").trim();
+    const content = String(item?.content || "");
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(name) || content.length > 12000) throw new Error("Invalid filename or file exceeds 12,000 characters.");
+    if (name.toLowerCase().endsWith("package.json") || name === "package.json") {
+      let data;
+      try { data = JSON.parse(content); } catch { throw new Error(name + " is not valid JSON."); }
+      manifests.push({ name, data });
+    } else if (/\.(?:[cm]?js|jsx|ts|tsx)$/.test(name)) sourceFiles.push({ name, content });
+  }
+  const findings = [];
+  const declaredByManifest = new Map();
+  for (const manifest of manifests) {
+    const deps = { ...(manifest.data.dependencies || {}), ...(manifest.data.devDependencies || {}), ...(manifest.data.optionalDependencies || {}) };
+    declaredByManifest.set(manifest.name, new Set(Object.keys(deps)));
+    if (!manifest.data.scripts || typeof manifest.data.scripts !== "object") findings.push({ severity:"low", title:"No npm scripts declared", file:manifest.name, detail:"This manifest has no scripts section." });
+    for (const [script, command] of Object.entries(manifest.data.scripts || {})) {
+      const text = String(command || "");
+      if (/eslint\b/.test(text) && !deps.eslint) findings.push({ severity:"medium", title:"Lint script references missing ESLint dependency", file:manifest.name, detail:"The " + script + " script invokes eslint, but eslint is not listed in dependencies or devDependencies." });
+      if (/vite\b/.test(text) && !deps.vite) findings.push({ severity:"medium", title:"Vite script without declared Vite dependency", file:manifest.name, detail:"The " + script + " script invokes Vite, but vite is not declared." });
+    }
+  }
+  const builtin = new Set(["assert","buffer","child_process","cluster","console","crypto","dgram","dns","events","fs","http","https","module","net","os","path","process","querystring","readline","stream","string_decoder","timers","tls","tty","url","util","v8","vm","worker_threads","zlib"]);
+  for (const source of sourceFiles) {
+    const imports = new Set();
+    const pattern = /(?:from\s*|require\s*\(\s*)["']([^"']+)["']/g;
+    let match;
+    while ((match = pattern.exec(source.content))) {
+      const spec = match[1];
+      if (spec.startsWith(".") || spec.startsWith("/") || spec.startsWith("#")) continue;
+      const root = spec.startsWith("@") ? spec.split("/").slice(0,2).join("/") : spec.split("/")[0];
+      if (!builtin.has(root.replace(/^node:/,"")) && !spec.startsWith("node:")) imports.add(root);
+    }
+    for (const dep of imports) {
+      const owning = manifests.filter((m) => source.name.toLowerCase().startsWith(m.name.toLowerCase().replace(/package\.json$/,"")));
+      const candidates = owning.length ? owning : manifests;
+      if (candidates.length && !candidates.some((m) => declaredByManifest.get(m.name)?.has(dep))) {
+        findings.push({ severity:"medium", title:"Imported package not found in supplied manifests", file:source.name, detail:"Source imports '" + dep + "', but none of the supplied relevant package manifests declare it. It may be provided transitively or by an omitted manifest." });
+      }
+    }
+  }
+  const names = manifests.map((m) => m.name);
+  if (!manifests.length) findings.push({ severity:"info", title:"No package manifest supplied", file:"", detail:"Add package.json files to inspect declared dependencies and scripts." });
+  return {
+    manifests: manifests.map((m) => ({ file:m.name, packageName:String(m.data.name || ""), version:String(m.data.version || ""), dependencies:Object.keys(declaredByManifest.get(m.name) || {}).length })),
+    sourceFilesChecked: sourceFiles.map((f) => f.name),
+    findings,
+    limitations:["Only supplied manifests and source files were checked.","No package registry/network checks, lockfile integrity checks, installation, build, or runtime tests were performed.","Workspace-specific import resolution may need more complete file paths."]
+  };
+}
+
 async function analyzeProjectFiles(rawInput, language) {
   let files;
   try { files = JSON.parse(rawInput); } catch { throw new Error("Project QA expects a JSON list of local workspace files."); }
@@ -610,7 +668,7 @@ router.post("/execute", requireAuth, agentLimiter, async (req, res) => {
   if (!tool || !input) {
     return res.status(400).json({ error: "Both tool and input are required." });
   }
-  const inputLimit = tool === "project_qa" ? 30000 : tool === "code_fix" ? 17000 : ["code_review", "code_testplan"].includes(tool) ? 13000 : MAX_TOOL_INPUT;
+  const inputLimit = ["project_qa", "dependency_audit"].includes(tool) ? 30000 : tool === "code_fix" ? 17000 : ["code_review", "code_testplan"].includes(tool) ? 13000 : MAX_TOOL_INPUT;
   if (input.length > inputLimit) {
     return res.status(413).json({ error: `Tool input must be ${inputLimit} characters or fewer.` });
   }
@@ -632,7 +690,9 @@ router.post("/execute", requireAuth, agentLimiter, async (req, res) => {
   const executionId = uuidv4();
   try {
     let output;
-    if (tool === "project_qa") {
+    if (tool === "dependency_audit") {
+      output = analyzeDependencies(input);
+    } else if (tool === "project_qa") {
       output = await analyzeProjectFiles(input, req.body?.language);
     } else if (tool === "code_fix") {
       const separator = input.indexOf("|");
