@@ -315,6 +315,28 @@ export default function ChatBox({
         setMessages((prev) => [...prev, { role: "assistant", text: "↻ Resumed saved task\n" + task.goal + "\n\n" + task.plan.summary + "\n\n" + stepsText + "\n\nStatus: " + (task.status || "planned") + ". This restores the saved plan; it does not automatically run unfinished steps.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
+      const depsMatch = trimmed.match(/^\\/deps(?:\\s+([\\s\\S]+))?$/i);
+      if (depsMatch) {
+        const allFiles = await listAgentFiles();
+        const requestedNames = depsMatch[1] ? depsMatch[1].split(",").map((name) => name.trim()).filter(Boolean) : null;
+        const selected = requestedNames
+          ? requestedNames.map((name) => allFiles.find((file) => file.name === name)).filter(Boolean)
+          : allFiles.filter((file) => /package\\.json$/i.test(file.name) || /\\.(?:[cm]?js|jsx|ts|tsx)$/i.test(file.name)).slice(0, 12);
+        if (!selected.length) throw new Error("No matching local workspace files found. Save package.json and source files first, or use /files.");
+        if (requestedNames && selected.length !== requestedNames.length) throw new Error("One or more requested files were not found. Check exact names with /files.");
+        if (selected.length > 12) throw new Error("Dependency audit accepts up to 12 files.");
+        const payload = selected.map((file) => ({ name: file.name, content: file.content }));
+        if (JSON.stringify(payload).length > 30000) throw new Error("Selected files exceed the 30,000-character dependency audit limit. Choose fewer or smaller files.");
+        const result = await api.agentExecute(token, "dependency_audit", JSON.stringify(payload), language);
+        const report = result.output || {};
+        const manifests = (report.manifests || []).map((item) => item.file + " — " + (item.packageName || "unnamed") + (item.version ? " v" + item.version : "") + " (" + item.dependencies + " dependencies)").join("\\n");
+        const findings = (report.findings || []).length
+          ? report.findings.map((item, index) => (index + 1) + ". [" + String(item.severity || "info").toUpperCase() + "] " + item.title + (item.file ? " (" + item.file + ")" : "") + "\\n" + item.detail).join("\\n\\n")
+          : "No dependency issues detected by the supplied-file checks.";
+        setMessages((prev) => [...prev, { role: "assistant", text: "📦 Aura dependency & integration audit\\n\\nManifests:\\n" + (manifests || "No package manifests supplied.") + "\\n\\nSource files checked:\\n" + ((report.sourceFilesChecked || []).join(", ") || "None") + "\\n\\nFindings:\\n" + findings + "\\n\\nLimitations:\\n- " + (report.limitations || []).join("\\n- ") + "\\n\\nNo packages were installed, no files were changed, and no build or runtime tests were performed.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        return;
+      }
+
       const qaMatch = trimmed.match(/^\/qa(?:\s+([\s\S]+))?$/i);
       if (qaMatch) {
         const allFiles = await listAgentFiles();
