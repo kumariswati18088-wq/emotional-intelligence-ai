@@ -668,7 +668,7 @@ router.post("/execute", requireAuth, agentLimiter, async (req, res) => {
   if (!tool || !input) {
     return res.status(400).json({ error: "Both tool and input are required." });
   }
-  const inputLimit = ["project_qa", "dependency_audit"].includes(tool) ? 30000 : tool === "code_fix" ? 17000 : ["code_review", "code_testplan"].includes(tool) ? 13000 : MAX_TOOL_INPUT;
+  const inputLimit = ["project_qa", "dependency_audit"].includes(tool) ? 30000 : tool === "runtime_recovery" ? 12000 : tool === "code_fix" ? 17000 : ["code_review", "code_testplan"].includes(tool) ? 13000 : MAX_TOOL_INPUT;
   if (input.length > inputLimit) {
     return res.status(413).json({ error: `Tool input must be ${inputLimit} characters or fewer.` });
   }
