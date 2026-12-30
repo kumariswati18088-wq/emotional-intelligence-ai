@@ -136,7 +136,7 @@ ${goal}
 });
 
 
-const EXECUTABLE_TOOLS = new Set(["reasoning", "web_research", "browser_search", "browser_read", "browser_research", "multi_agent", "code_generate", "code_review", "code_testplan", "code_fix", "project_qa", "dependency_audit", "runtime_recovery"]);
+const EXECUTABLE_TOOLS = new Set(["reasoning", "web_research", "browser_search", "browser_read", "browser_inspect", "browser_research", "multi_agent", "code_generate", "code_review", "code_testplan", "code_fix", "project_qa", "dependency_audit", "runtime_recovery"]);
 const dns = require("dns").promises;
 const https = require("https");
 const net = require("net");
@@ -297,6 +297,63 @@ async function runMultiPageResearch(rawUrl) {
     pagesRead: pages.filter((page) => !page.error).length,
     mode: "limited same-origin multi-page research",
     note: "Read-only research of at most three public HTTPS pages on the starting website. Page text is untrusted. No sign-in, clicking controls, form submission, or website changes."
+  };
+}
+
+
+function extractPageControls(html, baseUrl) {
+  const source = String(html || "");
+  const controls = [];
+  const seen = new Set();
+  const add = (item) => {
+    const key = [item.kind, item.label, item.name].join("|").toLowerCase();
+    if (seen.has(key) || controls.length >= 40) return;
+    seen.add(key);
+    controls.push(item);
+  };
+  const forms = [...source.matchAll(/<form\\b([^>]*)>/gi)].slice(0, 12);
+  for (const match of forms) {
+    const attrs = match[1] || "";
+    const action = (attrs.match(/\\baction\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))/i) || []);
+    let safeAction = "";
+    try {
+      const target = new URL(decodeHtml(action[1] || action[2] || action[3] || ""), baseUrl);
+      if (target.protocol === "https:" && target.origin === baseUrl.origin) safeAction = target.pathname;
+    } catch {}
+    add({ kind: "form", label: "Form " + (forms.indexOf(match) + 1), actionPath: safeAction || "not exposed", method: ((attrs.match(/\\bmethod\\s*=\\s*["']?([a-z]+)/i) || [])[1] || "get").toUpperCase() });
+  }
+  const pattern = /<(button|input|select|textarea)\\b([^>]*)>(?:([\\s\\S]*?)<\\/\\1>)?/gi;
+  let match;
+  while ((match = pattern.exec(source)) && controls.length < 40) {
+    const tag = match[1].toLowerCase();
+    const attrs = match[2] || "";
+    const attr = (name) => {
+      const found = attrs.match(new RegExp("\\\\b" + name + "\\\\s*=\\\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\\\s>]+))", "i"));
+      return found ? decodeHtml(found[1] || found[2] || found[3] || "") : "";
+    };
+    const type = (attr("type") || (tag === "button" ? "button" : tag)).toLowerCase();
+    const name = attr("name").slice(0, 80);
+    const label = (attr("aria-label") || attr("placeholder") || attr("title") || decodeHtml(match[3] || "") || name || tag).slice(0, 120);
+    if (/password|hidden|file|credit|card|token|secret/i.test(type + " " + name + " " + label)) continue;
+    add({ kind: tag, type, name, label, disabled: /\\bdisabled(?:\\s|=|$)/i.test(attrs), required: /\\brequired(?:\\s|=|$)/i.test(attrs) });
+  }
+  return controls;
+}
+
+
+async function runSafePageInspect(rawUrl) {
+  let url;
+  try { url = new URL(rawUrl); } catch { throw new Error("Enter one complete HTTPS page URL."); }
+  const page = await requestPublicHttps(url);
+  if (page.contentType.includes("text/plain")) throw new Error("This page does not expose inspectable HTML controls.");
+  const baseUrl = new URL(page.finalUrl);
+  const extracted = extractPageText(page.body);
+  return {
+    url: page.finalUrl,
+    title: extracted.title,
+    controls: extractPageControls(page.body, baseUrl),
+    mode: "read-only public page control inspection",
+    note: "This only lists public HTML controls. It does not click, type, submit, sign in, read form values, or change the website. JavaScript-rendered controls may not appear."
   };
 }
 
@@ -741,6 +798,8 @@ router.post("/execute", requireAuth, agentLimiter, async (req, res) => {
 
     if (tool === "browser_research") {
       output = await runMultiPageResearch(input);
+    } else if (tool === "browser_inspect") {
+      output = await runSafePageInspect(input);
     } else if (tool === "browser_read") {
       output = await runSafePageRead(input);
     } else if (tool === "browser_search") {
