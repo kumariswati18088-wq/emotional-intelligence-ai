@@ -665,7 +665,7 @@ export default function ChatBox({
           : null;
         setMessages((prev) => [...prev, {
           role: "assistant",
-          text: (tool === "web_research" ? "🔎 Aura research results\n" : tool === "browser_search" ? "🌐 Aura browser research\n" : tool === "browser_read" ? "📄 Aura page reading\n" : tool === "browser_research" ? "🧭 Aura deep research\n" : "✧ Aura reasoning\n") + (researchPagesText || outputText),
+          text: (tool === "web_research" ? "🔎 Aura research results\n" : tool === "browser_search" ? "🌐 Aura browser research\n" : tool === "browser_read" ? "📄 Aura page reading\n" : tool === "browser_inspect" ? "🧩 Aura page control inspection\n" : tool === "browser_research" ? "🧭 Aura deep research\n" : "✧ Aura reasoning\n") + (researchPagesText || outputText),
           agent: true,
         }].slice(-MAX_HISTORY_MESSAGES));
         return;
