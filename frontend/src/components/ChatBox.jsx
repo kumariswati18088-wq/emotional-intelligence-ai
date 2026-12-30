@@ -676,6 +676,48 @@ export default function ChatBox({
         return;
       }
 
+      if (/^\/deploy-check\s*$/i.test(trimmed)) {
+        const files = await listAgentFiles();
+        if (!files.length) throw new Error("Aura's local workspace is empty. Save project files with /file-write first, then run /deploy-check.");
+        const byName = (name) => files.find((file) => file.name.toLowerCase() === name.toLowerCase());
+        const manifests = files.filter((file) => /(^|\/)package\.json$/i.test(file.name));
+        const parsed = manifests.map((file) => {
+          try { return { file, data: JSON.parse(file.content) }; }
+          catch { return { file, error: true, data: {} }; }
+        });
+        const frontend = parsed.find((item) => /frontend[\/\\]package\.json$/i.test(item.file.name) || item.data.name === "frontend") || parsed[0];
+        const backend = parsed.find((item) => /backend[\/\\]package\.json$/i.test(item.file.name) || item.data.name === "aura-backend");
+        const checks = [];
+        const add = (status, label, detail) => checks.push({ status, label, detail });
+        add(parsed.length ? "pass" : "warn", "Package manifests", parsed.length + " package.json file(s) found.");
+        for (const item of parsed) add(item.error ? "fail" : "pass", item.file.name, item.error ? "Invalid JSON; fix the manifest before building." : "Valid JSON.");
+        if (frontend) {
+          add(frontend.data.scripts?.build ? "pass" : "fail", "Frontend build script", frontend.data.scripts?.build || "Missing scripts.build.");
+          add(frontend.data.dependencies?.vite || frontend.data.devDependencies?.vite ? "pass" : "warn", "Frontend framework", "Vite " + (frontend.data.dependencies?.vite || frontend.data.devDependencies?.vite || "not declared") + ".");
+        } else add("warn", "Frontend manifest", "No frontend package.json identified.");
+        if (backend) add(backend.data.scripts?.start ? "pass" : "warn", "Backend start script", backend.data.scripts?.start || "No scripts.start declared.");
+        else add("warn", "Backend manifest", "No backend package.json identified.");
+        const vercel = byName("vercel.json");
+        if (vercel) {
+          try { JSON.parse(vercel.content); add("pass", "Vercel configuration", "vercel.json is valid JSON."); }
+          catch { add("fail", "Vercel configuration", "vercel.json contains invalid JSON."); }
+        } else add("warn", "Vercel configuration", "No vercel.json supplied; Vercel may auto-detect settings.");
+        const lockfiles = files.filter((file) => /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock)$/i.test(file.name));
+        add(lockfiles.length ? "pass" : "warn", "Dependency lockfile", lockfiles.length ? lockfiles.map((file) => file.name).join(", ") : "No npm/pnpm/yarn lockfile supplied.");
+        const workflow = files.some((file) => /^\.github\/workflows\/[^/]+\.ya?ml$/i.test(file.name));
+        add(workflow ? "pass" : "info", "CI workflow", workflow ? "A GitHub Actions workflow is present." : "No GitHub Actions workflow supplied; CI checks are not configured in this workspace.");
+        const envExample = files.filter((file) => /(^|\/)\.env\.example$/i.test(file.name));
+        const envKeys = [...new Set(envExample.flatMap((file) => file.content.split(/\r?\n/).map((line) => line.match(/^\s*([A-Z][A-Z0-9_]*)\s*=/)?.[1]).filter(Boolean)))];
+        add(envKeys.length ? "pass" : "info", "Environment variable documentation", envKeys.length ? envKeys.length + " variable name(s) documented; values were not read." : "No .env.example variable names found.");
+        const secretFiles = files.filter((file) => /(^|\/)\.env(?:\..+)?$/i.test(file.name) && !/\.env\.example$/i.test(file.name));
+        if (secretFiles.length) add("fail", "Secret-file hygiene", "Potential secret file(s) are saved in the local workspace: " + secretFiles.map((file) => file.name) + ". Remove them; never include secret values in deployment artifacts.");
+        const failures = checks.filter((item) => item.status === "fail").length;
+        const warnings = checks.filter((item) => item.status === "warn").length;
+        const report = checks.map((item, index) => (index + 1) + ". [" + item.status.toUpperCase() + "] " + item.label + " — " + item.detail).join("\n");
+        setMessages((prev) => [...prev, { role: "assistant", text: "🚀 Aura deployment preflight\n\nFiles inspected: " + files.length + "\nBlockers: " + failures + " | Warnings: " + warnings + "\n\n" + report + "\n\nThis is a static readiness check of files saved in this device's Aura workspace. It did not install dependencies, run a build, contact Vercel, read secret values, or deploy anything. Save the actual project manifests/config files before relying on this report.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        return;
+      }
+
       const testRunMatch = trimmed.match(/^\/test-run\s+([a-zA-Z0-9][a-zA-Z0-9._-]{0,79})$/i);
       if (testRunMatch) {
         const file = await getAgentFile(testRunMatch[1]);
