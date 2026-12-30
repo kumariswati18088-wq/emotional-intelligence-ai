@@ -365,7 +365,7 @@ export default function ChatBox({
         setMessages((prev) => [...prev, { role: "assistant", text: "↻ Resumed saved task\n" + task.goal + "\n\n" + task.plan.summary + "\n\n" + stepsText + "\n\nStatus: " + (task.status || "planned") + ". This restores the saved plan; it does not automatically run unfinished steps.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
-      const workflowMatch = trimmed.match(/^\\/workflow\\s+(task-completed|reminder-due)\\s*\\|\\s*([\\s\\S]+)$/i);
+      const workflowMatch = trimmed.match(/^\/workflow\s+(task-completed|reminder-due)\s*\|\s*([\s\S]+)$/i);
       if (workflowMatch) {
         const event = workflowMatch[1].toLowerCase();
         const actionMessage = workflowMatch[2].trim();
@@ -379,16 +379,16 @@ export default function ChatBox({
           createdAt: new Date().toISOString(),
         };
         await saveAgentWorkflow(workflow);
-        setMessages((prev) => [...prev, { role: "assistant", text: "⚙️ Workflow saved on this device. When " + event + " occurs, Aura will show: " + actionMessage + "\\nThis workflow only displays a local notification; it won't send messages or change external services.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        setMessages((prev) => [...prev, { role: "assistant", text: "⚙️ Workflow saved on this device. When " + event + " occurs, Aura will show: " + actionMessage + "\nThis workflow only displays a local notification; it won't send messages or change external services.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
-      if (/^\\/workflows\\s*$/i.test(trimmed)) {
+      if (/^\/workflows\s*$/i.test(trimmed)) {
         const workflows = await listAgentWorkflows();
-        const listing = workflows.length ? workflows.map((item, index) => (index + 1) + ". " + item.event + " → " + item.message + "\\n   ID: " + item.id + " | " + (item.enabled ? "enabled" : "disabled")).join("\\n\\n") : "No workflows yet.";
-        setMessages((prev) => [...prev, { role: "assistant", text: "⚙️ Local workflows\\n\\n" + listing + "\\n\\nDelete with /workflow-delete WORKFLOW_ID.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        const listing = workflows.length ? workflows.map((item, index) => (index + 1) + ". " + item.event + " → " + item.message + "\n   ID: " + item.id + " | " + (item.enabled ? "enabled" : "disabled")).join("\n\n") : "No workflows yet.";
+        setMessages((prev) => [...prev, { role: "assistant", text: "⚙️ Local workflows\n\n" + listing + "\n\nDelete with /workflow-delete WORKFLOW_ID.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
-      const deleteWorkflowMatch = trimmed.match(/^\\/workflow-delete\\s+([a-z0-9-]+)\\s*$/i);
+      const deleteWorkflowMatch = trimmed.match(/^\/workflow-delete\s+([a-z0-9-]+)\s*$/i);
       if (deleteWorkflowMatch) {
         const workflows = await listAgentWorkflows();
         const found = workflows.find((item) => item.id === deleteWorkflowMatch[1]);
