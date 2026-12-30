@@ -348,15 +348,15 @@ export default function ChatBox({
         setMessages((prev) => [...prev, { role: "assistant", text: "↻ Resumed saved task\n" + task.goal + "\n\n" + task.plan.summary + "\n\n" + stepsText + "\n\nStatus: " + (task.status || "planned") + ". This restores the saved plan; it does not automatically run unfinished steps.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
-      const reminderMatch = trimmed.match(/^\\/remind\\s+([^|]+)\\|\\s*([\\s\\S]+)$/i);
+      const reminderMatch = trimmed.match(/^\/remind\s+([^|]+)\|\s*([\s\S]+)$/i);
       if (reminderMatch) {
         const schedule = reminderMatch[1].trim();
         const message = reminderMatch[2].trim();
         if (!message || message.length > 300) throw new Error("Reminder text must be 1–300 characters.");
         let nextAt;
         let repeat = "once";
-        const relative = schedule.match(/^in\\s+(\\d+)\\s*(m|min|minutes?|h|hours?|d|days?)$/i);
-        const daily = schedule.match(/^daily\\s+(\\d{1,2}):(\\d{2})$/i);
+        const relative = schedule.match(/^in\s+(\d+)\s*(m|min|minutes?|h|hours?|d|days?)$/i);
+        const daily = schedule.match(/^daily\s+(\d{1,2}):(\d{2})$/i);
         if (relative) {
           const amount = Number(relative[1]), unit = relative[2].toLowerCase();
           if (amount < 1 || amount > 365) throw new Error("Choose a reminder interval from 1 to 365 units.");
@@ -373,16 +373,16 @@ export default function ChatBox({
         }
         const reminder = { id: "rem-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7), message, nextAt, repeat, status: "active", createdAt: new Date().toISOString() };
         await saveAgentReminder(reminder);
-        setMessages((prev) => [...prev, { role: "assistant", text: "⏰ Reminder saved on this device. " + message + "\\nNext: " + new Date(nextAt).toLocaleString() + (repeat === "daily" ? " (daily)" : " (once)") + "\\nAura checks reminders while this page is open.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        setMessages((prev) => [...prev, { role: "assistant", text: "⏰ Reminder saved on this device. " + message + "\nNext: " + new Date(nextAt).toLocaleString() + (repeat === "daily" ? " (daily)" : " (once)") + "\nAura checks reminders while this page is open.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
-      if (/^\\/reminders\\s*$/i.test(trimmed)) {
+      if (/^\/reminders\s*$/i.test(trimmed)) {
         const reminders = (await listAgentReminders()).filter((item) => item.status === "active");
-        const listing = reminders.length ? reminders.map((item, index) => (index + 1) + ". " + item.message + "\\n   ID: " + item.id + " | " + new Date(item.nextAt).toLocaleString() + " | " + item.repeat).join("\\n\\n") : "No active reminders.";
-        setMessages((prev) => [...prev, { role: "assistant", text: "📅 Aura reminders (this device)\\n\\n" + listing + "\\n\\nCancel with /remind-cancel REMINDER_ID.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        const listing = reminders.length ? reminders.map((item, index) => (index + 1) + ". " + item.message + "\n   ID: " + item.id + " | " + new Date(item.nextAt).toLocaleString() + " | " + item.repeat).join("\n\n") : "No active reminders.";
+        setMessages((prev) => [...prev, { role: "assistant", text: "📅 Aura reminders (this device)\n\n" + listing + "\n\nCancel with /remind-cancel REMINDER_ID.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
-      const cancelReminderMatch = trimmed.match(/^\\/remind-cancel\\s+([a-z0-9-]+)\\s*$/i);
+      const cancelReminderMatch = trimmed.match(/^\/remind-cancel\s+([a-z0-9-]+)\s*$/i);
       if (cancelReminderMatch) {
         const reminders = await listAgentReminders();
         const found = reminders.find((item) => item.id === cancelReminderMatch[1] && item.status === "active");
