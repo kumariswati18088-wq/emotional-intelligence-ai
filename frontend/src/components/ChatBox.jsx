@@ -55,7 +55,7 @@ export default function ChatBox({
             try { new Notification("Aura reminder", { body: reminder.message, tag: "aura-" + reminder.id }); } catch {}
           }
           setMessages((prev) => [...prev, { role: "assistant", text: "⏰ Reminder: " + reminder.message, agent: true }].slice(-MAX_HISTORY_MESSAGES));
-          await fireWorkflowEvent("reminder-due");
+          await fireWorkflowEvent("reminder-due", reminder.message);
           if (reminder.repeat === "daily") {
             await saveAgentReminder({ ...reminder, nextAt: Number(reminder.nextAt) + 86400000, lastFiredAt: now });
           } else {
@@ -104,10 +104,10 @@ export default function ChatBox({
     });
   }, [messages, attachments]);
 
-  async function fireWorkflowEvent(event) {
+  async function fireWorkflowEvent(event, eventText = "") {
     try {
       const workflows = await listAgentWorkflows();
-      const matches = workflows.filter((item) => item.enabled && item.event === event);
+      const matches = workflows.filter((item) => item.enabled && item.event === event && (!item.condition || (item.condition.type === "contains" && String(eventText).toLowerCase().includes(item.condition.value.toLowerCase()))));
       for (const workflow of matches) {
         const steps = Array.isArray(workflow.steps) ? workflow.steps : [{ message: workflow.message }];
         if (!steps.length) continue;
@@ -355,7 +355,7 @@ export default function ChatBox({
         const steps = task.plan.steps.map((step, index) => index === stepNumber - 1 ? { ...step, status: "completed" } : step);
         const status = steps.every((step) => step.status === "completed") ? "completed" : "in_progress";
         await updateAgentTask(task.id, { plan: { ...task.plan, steps }, status });
-        if (status === "completed") await fireWorkflowEvent("task-completed");
+        if (status === "completed") await fireWorkflowEvent("task-completed", task.goal || "");
         setMessages((prev) => [...prev, { role: "assistant", text: "Marked step " + stepNumber + " as completed. Task status: " + status + ". Use /resume " + task.id + " to see progress.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
@@ -370,30 +370,26 @@ export default function ChatBox({
         setMessages((prev) => [...prev, { role: "assistant", text: "↻ Resumed saved task\n" + task.goal + "\n\n" + task.plan.summary + "\n\n" + stepsText + "\n\nStatus: " + (task.status || "planned") + ". This restores the saved plan; it does not automatically run unfinished steps.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
-      const workflowMatch = trimmed.match(/^\/workflow\s+(task-completed|reminder-due)\s*\|\s*([\s\S]+)$/i);
+      const workflowMatch = trimmed.match(/^\\/workflow\\s+(task-completed|reminder-due)\\s*\\|\\s*([\\s\\S]+)$/i);
       if (workflowMatch) {
         const event = workflowMatch[1].toLowerCase();
-        const steps = workflowMatch[2].split(";").map((step) => step.trim()).filter(Boolean);
-        if (!steps.length || steps.length > 5 || steps.some((step) => step.length > 300)) {
-          throw new Error("Add 1–5 steps, each up to 300 characters, separated by semicolons.");
+        const parts = workflowMatch[2].split(";").map((step) => step.trim()).filter(Boolean);
+        let condition = null;
+        if (parts[0]?.toLowerCase().startsWith("when=contains:")) {
+          const value = parts.shift().slice("when=contains:".length).trim();
+          if (!value || value.length > 100) throw new Error("Condition keyword must be 1–100 characters.");
+          condition = { type: "contains", value };
         }
-        const workflow = {
-          id: "wf-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
-          event,
-          action: "notify-sequence",
-          steps: steps.map((message) => ({ message })),
-          currentStep: -1,
-          runStatus: "idle",
-          enabled: true,
-          createdAt: new Date().toISOString(),
-        };
+        const steps = parts;
+        if (!steps.length || steps.length > 5 || steps.some((step) => step.length > 300)) throw new Error("Add 1–5 steps, each up to 300 characters. Optional first part: when=contains:keyword");
+        const workflow = { id: "wf-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7), event, condition, action: "notify-sequence", steps: steps.map((message) => ({ message })), currentStep: -1, runStatus: "idle", enabled: true, createdAt: new Date().toISOString() };
         await saveAgentWorkflow(workflow);
-        setMessages((prev) => [...prev, { role: "assistant", text: "⚙️ Multi-step workflow saved. Trigger: " + event + "\n" + steps.map((step, index) => (index + 1) + ". " + step).join("\n") + "\n\nEach step pauses for your approval. Use /workflow-continue WORKFLOW_ID after reviewing each step. This workflow only displays local messages/notifications.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        setMessages((prev) => [...prev, { role: "assistant", text: "⚙️ Conditional workflow saved. Trigger: " + event + (condition ? "\\nCondition: event text contains '" + condition.value + "'" : "\\nCondition: any matching event") + "\\n" + steps.map((step, index) => (index + 1) + ". " + step).join("\\n") + "\\n\nEach step pauses for your approval. Actions are local messages/notifications only.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
       if (/^\/workflows\s*$/i.test(trimmed)) {
         const workflows = await listAgentWorkflows();
-        const listing = workflows.length ? workflows.map((item, index) => (index + 1) + ". " + item.event + " → " + (item.steps || [{ message: item.message || "No steps" }]).map((step) => step.message).join(" → ") + "\n   ID: " + item.id + " | " + (item.enabled ? "enabled" : "disabled") + " | " + (item.runStatus || "idle")).join("\n\n") : "No workflows yet.";
+        const listing = workflows.length ? workflows.map((item, index) => (index + 1) + ". " + item.event + " → " + (item.steps || [{ message: item.message || "No steps" }]).map((step) => step.message).join(" → ") + (item.condition ? " | when contains: " + item.condition.value : "") + "\n   ID: " + item.id + " | " + (item.enabled ? "enabled" : "disabled") + " | " + (item.runStatus || "idle")).join("\n\n") : "No workflows yet.";
         setMessages((prev) => [...prev, { role: "assistant", text: "⚙️ Local workflows\n\n" + listing + "\n\nContinue an approved step with /workflow-continue WORKFLOW_ID. Delete with /workflow-delete WORKFLOW_ID.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
