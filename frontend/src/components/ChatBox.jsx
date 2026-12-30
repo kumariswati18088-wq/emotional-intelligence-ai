@@ -676,6 +676,19 @@ export default function ChatBox({
         return;
       }
 
+      if (/^\/ci-status\s*$/i.test(trimmed)) {
+        const result = await api.agentExecute(token, "ci_status", "latest workflow runs", language);
+        const status = result.output;
+        const runs = Array.isArray(status?.runs) ? status.runs : [];
+        const formatRun = (run) => {
+          const state = run.status === "completed" ? (run.conclusion || "completed") : run.status;
+          return `#${run.runNumber || "?"} — ${state} — ${run.branch || "unknown"} — ${run.commit || "no SHA"}\n${run.createdAt || "Unknown time"}\n${run.url || ""}`;
+        };
+        const summary = runs.length ? runs.map(formatRun).join("\n\n") : "No workflow runs were returned.";
+        setMessages((prev) => [...prev, { role: "assistant", text: "🛰️ Aura GitHub Actions status\nRepository: " + (status?.repository || "Aura") + "\nChecked: " + (status?.checkedAt || "just now") + "\n\n" + summary + "\n\nRead-only status check. No workflow was started, stopped, or rerun.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        return;
+      }
+
       const ciAnalyzeMatch = trimmed.match(/^\/ci-analyze\s+([\s\S]+)$/i);
       if (ciAnalyzeMatch) {
         const log = ciAnalyzeMatch[1].trim();
