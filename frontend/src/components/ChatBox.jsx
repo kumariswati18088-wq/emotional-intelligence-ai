@@ -433,7 +433,7 @@ export default function ChatBox({
         setMessages((prev) => [...prev, { role: "assistant", text: "↻ Resumed saved task\n" + task.goal + "\n\n" + task.plan.summary + "\n\n" + stepsText + "\n\nStatus: " + (task.status || "planned") + ". This restores the saved plan; it does not automatically run unfinished steps.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
-      const workflowMatch = trimmed.match(/^\\/workflow\\s+(task-completed|reminder-due)\\s*\\|\\s*([\\s\\S]+)$/i);
+      const workflowMatch = trimmed.match(/^\/workflow\s+(task-completed|reminder-due)\s*\|\s*([\s\S]+)$/i);
       if (workflowMatch) {
         const event = workflowMatch[1].toLowerCase();
         const parts = workflowMatch[2].split(";").map((step) => step.trim()).filter(Boolean);
