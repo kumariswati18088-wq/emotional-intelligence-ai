@@ -621,10 +621,10 @@ export default function ChatBox({
         return;
       }
 
-      const agentMatch = trimmed.match(/^\/(research|think|browse|read|inspect|deepresearch|team)\s+([\s\S]+)$/i);
+      const agentMatch = trimmed.match(/^\/(research|think|browse|read|inspect|sources|deepresearch|team)\s+([\s\S]+)$/i);
       if (agentMatch) {
         const command = agentMatch[1].toLowerCase();
-        const tool = command === "research" ? "web_research" : command === "browse" ? "browser_search" : command === "read" ? "browser_read" : command === "inspect" ? "browser_inspect" : command === "deepresearch" ? "browser_research" : command === "team" ? "multi_agent" : "reasoning";
+        const tool = command === "research" ? "web_research" : command === "browse" ? "browser_search" : command === "read" ? "browser_read" : command === "inspect" ? "browser_inspect" : command === "sources" ? "browser_sources" : command === "deepresearch" ? "browser_research" : command === "team" ? "multi_agent" : "reasoning";
         const taskInput = agentMatch[2].trim();
         const agentResult = await api.agentExecute(token, tool, taskInput, language);
         const outputText = tool === "multi_agent" && agentResult.output && typeof agentResult.output === "object"
@@ -641,6 +641,22 @@ export default function ChatBox({
               agentResult.output.truncated ? "\n\n[Page text shortened to fit the reading limit.]" : "",
               "\n\n" + (agentResult.output.note || "Read-only page content.")
             ].filter(Boolean).join("\n")
+          : tool === "browser_sources" && agentResult.output && typeof agentResult.output === "object"
+          ? [
+              "Research question: " + (agentResult.output.query || taskInput),
+              "Search results found: " + (agentResult.output.searchResultsFound || 0),
+              "Sources successfully read: " + (agentResult.output.sourcesRead || 0),
+              "",
+              ...(agentResult.output.sources || []).map((source, index) => [
+                "SOURCE " + (index + 1) + ": " + (source.title || "Untitled"),
+                "URL: " + source.url,
+                source.status === "read" ? (source.content || "No readable text.") : "Could not safely read: " + (source.reason || "Unavailable"),
+                source.searchSnippet ? "Search snippet: " + source.searchSnippet : "",
+                source.truncated ? "[Source text shortened]" : ""
+              ].filter(Boolean).join("\\n")),
+              "",
+              agentResult.output.note || "Bounded multi-source research."
+            ].join("\\n\\n")
           : tool === "browser_inspect" && agentResult.output && typeof agentResult.output === "object"
           ? [
               agentResult.output.title ? "Title: " + agentResult.output.title : "",
@@ -665,7 +681,7 @@ export default function ChatBox({
           : null;
         setMessages((prev) => [...prev, {
           role: "assistant",
-          text: (tool === "web_research" ? "🔎 Aura research results\n" : tool === "browser_search" ? "🌐 Aura browser research\n" : tool === "browser_read" ? "📄 Aura page reading\n" : tool === "browser_inspect" ? "🧩 Aura page control inspection\n" : tool === "browser_research" ? "🧭 Aura deep research\n" : "✧ Aura reasoning\n") + (researchPagesText || outputText),
+          text: (tool === "web_research" ? "🔎 Aura research results\n" : tool === "browser_search" ? "🌐 Aura browser research\n" : tool === "browser_read" ? "📄 Aura page reading\n" : tool === "browser_inspect" ? "🧩 Aura page control inspection\n" : tool === "browser_sources" ? "🌍 Aura multi-source research\n" : tool === "browser_research" ? "🧭 Aura deep research\n" : "✧ Aura reasoning\n") + (researchPagesText || outputText),
           agent: true,
         }].slice(-MAX_HISTORY_MESSAGES));
         return;
