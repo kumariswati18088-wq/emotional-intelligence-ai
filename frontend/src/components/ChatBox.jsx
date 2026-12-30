@@ -722,7 +722,7 @@ export default function ChatBox({
       if (testRunMatch) {
         const file = await getAgentFile(testRunMatch[1]);
         if (!file) throw new Error("Test file not found. Save a JavaScript test file first, then use /files.");
-        if (!/\\.(?:js|mjs|cjs)$/i.test(file.name)) throw new Error("Only JavaScript test files can run.");
+        if (!/\.(?:js|mjs|cjs)$/i.test(file.name)) throw new Error("Only JavaScript test files can run.");
         if (file.content.length > 20000) throw new Error("Test file exceeds the 20,000-character sandbox limit.");
         const result = await runCodeInSandbox(file.content, 3000, true);
         const report = JSON.parse(result.result || "{}");
