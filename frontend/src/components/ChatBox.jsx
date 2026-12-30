@@ -5,7 +5,7 @@ import { saveAttachment, attachmentUrl, saveAgentTask, getAgentTask, listAgentTa
 const ADMIN_TRIGGER_HINT_LENGTH = 20;
 const MAX_HISTORY_MESSAGES = 50;
 
-function runCodeInSandbox(source, timeoutMs = 2000) {
+function runCodeInSandbox(source, timeoutMs = 2000, testMode = false) {
   return new Promise((resolve, reject) => {
     if (typeof document === "undefined") return reject(new Error("Browser sandbox is unavailable."));
     const frame = document.createElement("iframe");
@@ -14,6 +14,7 @@ function runCodeInSandbox(source, timeoutMs = 2000) {
     frame.style.cssText = "position:fixed;width:1px;height:1px;left:-10px;top:-10px;opacity:0;pointer-events:none";
     const token = "aura-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
     const safeSource = String(source || "").slice(0, 20000);
+    const testHarness = testMode ? `\nconst __tests = [];\nconst test = (name, fn) => __tests.push({ name: String(name || "Unnamed test"), fn });\nconst it = test;\nconst assert = { ok: (value, message) => { if (!value) throw new Error(message || "Expected a truthy value"); }, equal: (actual, expected, message) => { if (actual !== expected) throw new Error(message || ("Expected " + format(expected) + " but received " + format(actual))); }, strictEqual: (actual, expected, message) => { if (actual !== expected) throw new Error(message || "Values are not strictly equal"); }, deepEqual: (actual, expected, message) => { if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(message || ("Expected " + format(expected) + " but received " + format(actual))); }, throws: (fn, message) => { let didThrow = false; try { fn(); } catch { didThrow = true; } if (!didThrow) throw new Error(message || "Expected function to throw"); } };\n` : "";
     const script = `
       (() => {
         const token = ${JSON.stringify(token)};
@@ -673,6 +674,20 @@ export default function ChatBox({
         return;
       }
 
+      const testRunMatch = trimmed.match(/^\\/test-run\\s+([a-zA-Z0-9][a-zA-Z0-9._-]{0,79})$/i);
+      if (testRunMatch) {
+        const file = await getAgentFile(testRunMatch[1]);
+        if (!file) throw new Error("Test file not found. Save a JavaScript test file first, then use /files.");
+        if (!/\\.(?:js|mjs|cjs)$/i.test(file.name)) throw new Error("Only JavaScript test files can run.");
+        if (file.content.length > 20000) throw new Error("Test file exceeds the 20,000-character sandbox limit.");
+        const result = await runCodeInSandbox(file.content, 3000, true);
+        const report = JSON.parse(result.result || "{}");
+        const rows = (report.tests || []).map((item, index) => (index + 1) + ". [" + String(item.status || "unknown").toUpperCase() + "] " + item.name + (item.error ? "\\n   " + item.error : "")).join("\\n");
+        setMessages((prev) => [...prev, { role: "assistant", text: "🧪 Aura automated test report\\nFile: " + file.name + "\\nPassed: " + (report.passed || 0) + " | Failed: " + (report.failed || 0) + " | Total: " + (report.total || 0) + "\\n\\n" + (rows || "No tests registered. Use test(\\"name\\", () => { assert.equal(actual, expected); }).") + "\\n\\nTests ran in the isolated browser iframe; no backend, network, or filesystem access was provided. This is a lightweight JavaScript test harness, not Jest/Vitest or a full project test runner.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        return;
+      }
+      if (/^\\/test-run\\s*$/i.test(trimmed)) throw new Error("Usage: /test-run filename.test.js");
+      
       const runMatch = trimmed.match(/^\/run\s+([a-zA-Z0-9][a-zA-Z0-9._-]{0,79})$/i);
       if (runMatch) {
         const file = await getAgentFile(runMatch[1]);
