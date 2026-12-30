@@ -315,7 +315,7 @@ export default function ChatBox({
         setMessages((prev) => [...prev, { role: "assistant", text: "↻ Resumed saved task\n" + task.goal + "\n\n" + task.plan.summary + "\n\n" + stepsText + "\n\nStatus: " + (task.status || "planned") + ". This restores the saved plan; it does not automatically run unfinished steps.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
-      const errorsMatch = trimmed.match(/^\\/errors(?:\\s+(clear))?\\s*$/i);
+      const errorsMatch = trimmed.match(/^\/errors(?:\s+(clear))?\s*$/i);
       if (errorsMatch) {
         if (errorsMatch[1]) {
           await clearRuntimeErrors();
@@ -324,20 +324,20 @@ export default function ChatBox({
         }
         const errors = await listRuntimeErrors();
         const report = errors.length
-          ? errors.slice(0, 20).map((item, index) => (index + 1) + ". [" + item.kind + "] " + item.message + "\\n   " + item.createdAt + (item.source ? "\\n   Source: " + item.source : "") + (item.line ? ":" + item.line : "")).join("\\n\\n")
+          ? errors.slice(0, 20).map((item, index) => (index + 1) + ". [" + item.kind + "] " + item.message + "\n   " + item.createdAt + (item.source ? "\n   Source: " + item.source : "") + (item.line ? ":" + item.line : "")).join("\n\n")
           : "No captured runtime errors on this device.";
-        setMessages((prev) => [...prev, { role: "assistant", text: "🩺 Aura runtime diagnostics (device-local)\\n\\n" + report + "\\n\\nUse /recover to get safe troubleshooting suggestions, or /errors clear to erase this local history.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        setMessages((prev) => [...prev, { role: "assistant", text: "🩺 Aura runtime diagnostics (device-local)\n\n" + report + "\n\nUse /recover to get safe troubleshooting suggestions, or /errors clear to erase this local history.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
-      if (/^\\/recover\\s*$/i.test(trimmed)) {
+      if (/^\/recover\s*$/i.test(trimmed)) {
         const errors = await listRuntimeErrors();
         if (!errors.length) {
           setMessages((prev) => [...prev, { role: "assistant", text: "No saved runtime errors to analyze. If Aura shows an issue, try reproducing it and then use /errors.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
           return;
         }
-        const diagnosticText = errors.slice(0, 15).map((item) => item.kind + ": " + item.message + (item.source ? " | " + item.source : "") + " | " + item.createdAt).join("\\n");
+        const diagnosticText = errors.slice(0, 15).map((item) => item.kind + ": " + item.message + (item.source ? " | " + item.source : "") + " | " + item.createdAt).join("\n");
         const recovery = await api.agentExecute(token, "runtime_recovery", diagnosticText, language);
-        setMessages((prev) => [...prev, { role: "assistant", text: "🛠️ Runtime recovery analysis\\n\\n" + (typeof recovery.output === "string" ? recovery.output : JSON.stringify(recovery.output, null, 2)) + "\\n\\nThis is advice only. Aura has not automatically changed files or settings.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        setMessages((prev) => [...prev, { role: "assistant", text: "🛠️ Runtime recovery analysis\n\n" + (typeof recovery.output === "string" ? recovery.output : JSON.stringify(recovery.output, null, 2)) + "\n\nThis is advice only. Aura has not automatically changed files or settings.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
       const depsMatch = trimmed.match(/^\/deps(?:\s+([\s\S]+))?$/i);
