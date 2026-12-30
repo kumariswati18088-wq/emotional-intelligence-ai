@@ -370,7 +370,7 @@ export default function ChatBox({
         setMessages((prev) => [...prev, { role: "assistant", text: "↻ Resumed saved task\n" + task.goal + "\n\n" + task.plan.summary + "\n\n" + stepsText + "\n\nStatus: " + (task.status || "planned") + ". This restores the saved plan; it does not automatically run unfinished steps.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
-      const workflowMatch = trimmed.match(/^\\/workflow\\s+(task-completed|reminder-due)\\s*\\|\\s*([\\s\\S]+)$/i);
+      const workflowMatch = trimmed.match(/^\/workflow\s+(task-completed|reminder-due)\s*\|\s*([\s\S]+)$/i);
       if (workflowMatch) {
         const event = workflowMatch[1].toLowerCase();
         const steps = workflowMatch[2].split(";").map((step) => step.trim()).filter(Boolean);
@@ -388,22 +388,22 @@ export default function ChatBox({
           createdAt: new Date().toISOString(),
         };
         await saveAgentWorkflow(workflow);
-        setMessages((prev) => [...prev, { role: "assistant", text: "⚙️ Multi-step workflow saved. Trigger: " + event + "\\n" + steps.map((step, index) => (index + 1) + ". " + step).join("\\n") + "\\n\nEach step pauses for your approval. Use /workflow-continue WORKFLOW_ID after reviewing each step. This workflow only displays local messages/notifications.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        setMessages((prev) => [...prev, { role: "assistant", text: "⚙️ Multi-step workflow saved. Trigger: " + event + "\n" + steps.map((step, index) => (index + 1) + ". " + step).join("\n") + "\n\nEach step pauses for your approval. Use /workflow-continue WORKFLOW_ID after reviewing each step. This workflow only displays local messages/notifications.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
-      if (/^\\/workflows\\s*$/i.test(trimmed)) {
+      if (/^\/workflows\s*$/i.test(trimmed)) {
         const workflows = await listAgentWorkflows();
-        const listing = workflows.length ? workflows.map((item, index) => (index + 1) + ". " + item.event + " → " + (item.steps || [{ message: item.message || "No steps" }]).map((step) => step.message).join(" → ") + "\\n   ID: " + item.id + " | " + (item.enabled ? "enabled" : "disabled") + " | " + (item.runStatus || "idle")).join("\\n\\n") : "No workflows yet.";
-        setMessages((prev) => [...prev, { role: "assistant", text: "⚙️ Local workflows\\n\\n" + listing + "\\n\\nContinue an approved step with /workflow-continue WORKFLOW_ID. Delete with /workflow-delete WORKFLOW_ID.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        const listing = workflows.length ? workflows.map((item, index) => (index + 1) + ". " + item.event + " → " + (item.steps || [{ message: item.message || "No steps" }]).map((step) => step.message).join(" → ") + "\n   ID: " + item.id + " | " + (item.enabled ? "enabled" : "disabled") + " | " + (item.runStatus || "idle")).join("\n\n") : "No workflows yet.";
+        setMessages((prev) => [...prev, { role: "assistant", text: "⚙️ Local workflows\n\n" + listing + "\n\nContinue an approved step with /workflow-continue WORKFLOW_ID. Delete with /workflow-delete WORKFLOW_ID.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
-      const continueWorkflowMatch = trimmed.match(/^\\/workflow-continue\\s+([a-z0-9-]+)\\s*$/i);
+      const continueWorkflowMatch = trimmed.match(/^\/workflow-continue\s+([a-z0-9-]+)\s*$/i);
       if (continueWorkflowMatch) {
         const workflows = await listAgentWorkflows();
         const workflow = workflows.find((item) => item.id === continueWorkflowMatch[1]);
         if (!workflow) throw new Error("Workflow not found. Use /workflows to see IDs.");
         const steps = Array.isArray(workflow.steps) ? workflow.steps : [{ message: workflow.message || "Legacy workflow step" }];
-        if (workflow.runStatus !== "awaiting-approval") throw new Error("This workflow is not waiting for an approval checkpoint.");
+        if (workflow.runStatus !== "awaiting-approval" && workflow.runStatus !== "awaiting-final-approval") throw new Error("This workflow is not waiting for an approval checkpoint.");
         const nextIndex = Number(workflow.currentStep || 0) + 1;
         if (nextIndex >= steps.length) {
           await saveAgentWorkflow({ ...workflow, runStatus: "completed", completedAt: new Date().toISOString() });
@@ -412,10 +412,10 @@ export default function ChatBox({
         }
         const updated = { ...workflow, currentStep: nextIndex, runStatus: nextIndex === steps.length - 1 ? "awaiting-final-approval" : "awaiting-approval" };
         await saveAgentWorkflow(updated);
-        setMessages((prev) => [...prev, { role: "assistant", text: "⚙️ Workflow checkpoint " + (nextIndex + 1) + "/" + steps.length + "\\n" + steps[nextIndex].message + "\\n\nReview this step. Use /workflow-continue " + workflow.id + " to approve and proceed.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        setMessages((prev) => [...prev, { role: "assistant", text: "⚙️ Workflow checkpoint " + (nextIndex + 1) + "/" + steps.length + "\n" + steps[nextIndex].message + "\n\nReview this step. Use /workflow-continue " + workflow.id + " to approve and proceed.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
-      const deleteWorkflowMatch = trimmed.match(/^\\/workflow-delete\\s+([a-z0-9-]+)\\s*$/i);
+      const deleteWorkflowMatch = trimmed.match(/^\/workflow-delete\s+([a-z0-9-]+)\s*$/i);
       if (deleteWorkflowMatch) {
         const workflows = await listAgentWorkflows();
         const found = workflows.find((item) => item.id === deleteWorkflowMatch[1]);
