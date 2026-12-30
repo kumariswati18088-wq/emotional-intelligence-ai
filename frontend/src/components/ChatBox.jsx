@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api } from "../utils/api";
-import { saveAttachment, attachmentUrl, saveAgentTask, getAgentTask, listAgentTasks, updateAgentTask, saveAgentFile, getAgentFile, listAgentFiles, deleteAgentFile, listRuntimeErrors, clearRuntimeErrors, saveAgentReminder, listAgentReminders, deleteAgentReminder, saveAgentWorkflow, listAgentWorkflows, deleteAgentWorkflow } from "../utils/db";
+import { saveAttachment, attachmentUrl, saveAgentTask, getAgentTask, listAgentTasks, updateAgentTask, saveAgentFile, getAgentFile, listAgentFiles, deleteAgentFile, listRuntimeErrors, clearRuntimeErrors, saveAgentReminder, listAgentReminders, deleteAgentReminder, saveAgentWorkflow, listAgentWorkflows, deleteAgentWorkflow, saveAgentWorkflowRun, listAgentWorkflowRuns } from "../utils/db";
 
 const ADMIN_TRIGGER_HINT_LENGTH = 20;
 const MAX_HISTORY_MESSAGES = 50;
@@ -107,16 +107,24 @@ export default function ChatBox({
   async function fireWorkflowEvent(event, eventText = "") {
     try {
       const workflows = await listAgentWorkflows();
+      const recentRuns = await listAgentWorkflowRuns();
       const matches = workflows.filter((item) => item.enabled && item.event === event && (!item.condition || (item.condition.type === "contains" && String(eventText).toLowerCase().includes(item.condition.value.toLowerCase()))));
       for (const workflow of matches) {
         const steps = Array.isArray(workflow.steps) ? workflow.steps : [{ message: workflow.message }];
         if (!steps.length) continue;
-        const first = { ...workflow, currentStep: 0, runStatus: steps.length > 1 ? "awaiting-approval" : "completed", lastTriggeredAt: new Date().toISOString() };
-        await saveAgentWorkflow(first);
+        const fingerprint = String(event) + "|" + String(eventText).trim().toLowerCase().slice(0, 300);
+        const duplicate = recentRuns.find((run) => run.workflowId === workflow.id && run.fingerprint === fingerprint && Date.now() - Date.parse(run.startedAt || 0) < 60000);
+        if (duplicate) continue;
+        const now = new Date().toISOString();
+        const runId = "wrun-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
+        const status = steps.length > 1 ? "awaiting-approval" : "completed";
+        const run = { id: runId, workflowId: workflow.id, event, eventText: String(eventText).slice(0, 300), fingerprint, status, stepIndex: 0, totalSteps: steps.length, startedAt: now, updatedAt: now, history: [{ stepIndex: 0, status: "shown", at: now }] };
+        await saveAgentWorkflowRun(run);
+        await saveAgentWorkflow({ ...workflow, currentStep: 0, runStatus: status, activeRunId: runId, lastTriggeredAt: now });
         const text = "⚙️ Workflow triggered (" + event + ")\nStep 1/" + steps.length + ": " + steps[0].message + (steps.length > 1 ? "\n\nCheckpoint: review this step, then use /workflow-continue " + workflow.id + " to approve and continue." : "\n\nWorkflow completed.");
         setMessages((prev) => [...prev, { role: "assistant", text, agent: true }].slice(-MAX_HISTORY_MESSAGES));
         if ("Notification" in window && Notification.permission === "granted") {
-          try { new Notification("Aura workflow", { body: steps[0].message, tag: workflow.id + "-" + Date.now() }); } catch {}
+          try { new Notification("Aura workflow", { body: steps[0].message, tag: workflow.id + "-" + runId }); } catch {}
         }
       }
     } catch (error) {
@@ -400,14 +408,19 @@ export default function ChatBox({
         if (!workflow) throw new Error("Workflow not found. Use /workflows to see IDs.");
         const steps = Array.isArray(workflow.steps) ? workflow.steps : [{ message: workflow.message || "Legacy workflow step" }];
         if (workflow.runStatus !== "awaiting-approval" && workflow.runStatus !== "awaiting-final-approval") throw new Error("This workflow is not waiting for an approval checkpoint.");
+        const allRuns = await listAgentWorkflowRuns();
+        const run = allRuns.find((item) => item.id === workflow.activeRunId);
         const nextIndex = Number(workflow.currentStep || 0) + 1;
+        const now = new Date().toISOString();
         if (nextIndex >= steps.length) {
-          await saveAgentWorkflow({ ...workflow, runStatus: "completed", completedAt: new Date().toISOString() });
+          await saveAgentWorkflow({ ...workflow, runStatus: "completed", completedAt: now });
+          if (run) await saveAgentWorkflowRun({ ...run, status: "completed", stepIndex: steps.length - 1, history: [...(run.history || []), { stepIndex: steps.length - 1, status: "approved-complete", at: now }] });
           setMessages((prev) => [...prev, { role: "assistant", text: "✅ Workflow " + workflow.id + " completed. All " + steps.length + " steps were approved.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
           return;
         }
-        const updated = { ...workflow, currentStep: nextIndex, runStatus: nextIndex === steps.length - 1 ? "awaiting-final-approval" : "awaiting-approval" };
-        await saveAgentWorkflow(updated);
+        const nextStatus = nextIndex === steps.length - 1 ? "awaiting-final-approval" : "awaiting-approval";
+        await saveAgentWorkflow({ ...workflow, currentStep: nextIndex, runStatus: nextStatus });
+        if (run) await saveAgentWorkflowRun({ ...run, status: nextStatus, stepIndex: nextIndex, history: [...(run.history || []), { stepIndex: nextIndex, status: "approved-and-shown", at: now }] });
         setMessages((prev) => [...prev, { role: "assistant", text: "⚙️ Workflow checkpoint " + (nextIndex + 1) + "/" + steps.length + "\n" + steps[nextIndex].message + "\n\nReview this step. Use /workflow-continue " + workflow.id + " to approve and proceed.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
