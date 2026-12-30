@@ -315,7 +315,7 @@ export default function ChatBox({
         setMessages((prev) => [...prev, { role: "assistant", text: "↻ Resumed saved task\n" + task.goal + "\n\n" + task.plan.summary + "\n\n" + stepsText + "\n\nStatus: " + (task.status || "planned") + ". This restores the saved plan; it does not automatically run unfinished steps.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
-      const qaMatch = trimmed.match(/^\\/qa(?:\\s+([\\s\\S]+))?$/i);
+      const qaMatch = trimmed.match(/^\/qa(?:\s+([\s\S]+))?$/i);
       if (qaMatch) {
         const allFiles = await listAgentFiles();
         const requestedNames = qaMatch[1] ? qaMatch[1].split(",").map((name) => name.trim()).filter(Boolean) : null;
