@@ -676,6 +676,18 @@ export default function ChatBox({
         return;
       }
 
+      const ciAnalyzeMatch = trimmed.match(/^\/ci-analyze\s+([\s\S]+)$/i);
+      if (ciAnalyzeMatch) {
+        const log = ciAnalyzeMatch[1].trim();
+        if (!log) throw new Error("Paste a GitHub Actions error log after /ci-analyze.");
+        if (log.length > 12000) throw new Error("CI log is limited to 12,000 characters. Paste the first failure and nearby lines.");
+        const result = await api.agentExecute(token, "ci_failure_analysis", log, language);
+        const analysis = typeof result.output === "string" ? result.output : JSON.stringify(result.output, null, 2);
+        setMessages((prev) => [...prev, { role: "assistant", text: "🔎 Aura CI failure analysis\n\n" + analysis + "\n\nAnalysis only: Aura did not access GitHub Actions, rerun the workflow, change files, or apply a fix. Remove any secrets from logs before sharing them.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        return;
+      }
+      if (/^\/ci-analyze\s*$/i.test(trimmed)) throw new Error("Usage: /ci-analyze paste the GitHub Actions error log here");
+
       if (/^\/deploy-check\s*$/i.test(trimmed)) {
         const files = await listAgentFiles();
         if (!files.length) throw new Error("Aura's local workspace is empty. Save project files with /file-write first, then run /deploy-check.");
