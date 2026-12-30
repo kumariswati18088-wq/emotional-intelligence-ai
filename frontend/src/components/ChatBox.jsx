@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api } from "../utils/api";
-import { saveAttachment, attachmentUrl, saveAgentTask, getAgentTask, listAgentTasks, updateAgentTask, saveAgentFile, getAgentFile, listAgentFiles, deleteAgentFile, listRuntimeErrors, clearRuntimeErrors } from "../utils/db";
+import { saveAttachment, attachmentUrl, saveAgentTask, getAgentTask, listAgentTasks, updateAgentTask, saveAgentFile, getAgentFile, listAgentFiles, deleteAgentFile, listRuntimeErrors, clearRuntimeErrors, saveAgentReminder, listAgentReminders, deleteAgentReminder } from "../utils/db";
 
 const ADMIN_TRIGGER_HINT_LENGTH = 20;
 const MAX_HISTORY_MESSAGES = 50;
@@ -40,6 +40,39 @@ export default function ChatBox({
   const [audioReply, setAudioReply] = useState("");
   const [voiceError, setVoiceError] = useState("");
   const composerRef = useRef(null);
+
+  useEffect(() => {
+    let busy = false;
+    const checkReminders = async () => {
+      if (busy || document.visibilityState === "hidden") return;
+      busy = true;
+      try {
+        const reminders = await listAgentReminders();
+        const now = Date.now();
+        for (const reminder of reminders) {
+          if (reminder.status !== "active" || Number(reminder.nextAt) > now) continue;
+          if ("Notification" in window && Notification.permission === "granted") {
+            try { new Notification("Aura reminder", { body: reminder.message, tag: "aura-" + reminder.id }); } catch {}
+          }
+          setMessages((prev) => [...prev, { role: "assistant", text: "⏰ Reminder: " + reminder.message, agent: true }].slice(-MAX_HISTORY_MESSAGES));
+          if (reminder.repeat === "daily") {
+            await saveAgentReminder({ ...reminder, nextAt: Number(reminder.nextAt) + 86400000, lastFiredAt: now });
+          } else {
+            await saveAgentReminder({ ...reminder, status: "completed", lastFiredAt: now });
+          }
+        }
+      } catch (error) {
+        console.warn("Aura reminder check failed:", error);
+      } finally { busy = false; }
+    };
+    checkReminders();
+    const timer = window.setInterval(checkReminders, 15000);
+    document.addEventListener("visibilitychange", checkReminders);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", checkReminders);
+    };
+  }, []);
 
   useEffect(() => {
     const keepComposerVisible = () => {
@@ -313,6 +346,49 @@ export default function ChatBox({
         }
         const stepsText = task.plan.steps.map((step, index) => (index + 1) + ". " + step.title + " [" + step.tool + "]" + (step.requiresApproval ? " — approval required" : "") + "\n   " + step.detail).join("\n");
         setMessages((prev) => [...prev, { role: "assistant", text: "↻ Resumed saved task\n" + task.goal + "\n\n" + task.plan.summary + "\n\n" + stepsText + "\n\nStatus: " + (task.status || "planned") + ". This restores the saved plan; it does not automatically run unfinished steps.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        return;
+      }
+      const reminderMatch = trimmed.match(/^\\/remind\\s+([^|]+)\\|\\s*([\\s\\S]+)$/i);
+      if (reminderMatch) {
+        const schedule = reminderMatch[1].trim();
+        const message = reminderMatch[2].trim();
+        if (!message || message.length > 300) throw new Error("Reminder text must be 1–300 characters.");
+        let nextAt;
+        let repeat = "once";
+        const relative = schedule.match(/^in\\s+(\\d+)\\s*(m|min|minutes?|h|hours?|d|days?)$/i);
+        const daily = schedule.match(/^daily\\s+(\\d{1,2}):(\\d{2})$/i);
+        if (relative) {
+          const amount = Number(relative[1]), unit = relative[2].toLowerCase();
+          if (amount < 1 || amount > 365) throw new Error("Choose a reminder interval from 1 to 365 units.");
+          nextAt = Date.now() + amount * (unit.startsWith("h") ? 3600000 : unit.startsWith("d") ? 86400000 : 60000);
+        } else if (daily) {
+          const hours = Number(daily[1]), minutes = Number(daily[2]);
+          if (hours > 23 || minutes > 59) throw new Error("Use a valid 24-hour time, e.g. daily 09:30.");
+          const date = new Date(); date.setHours(hours, minutes, 0, 0);
+          if (date.getTime() <= Date.now()) date.setDate(date.getDate() + 1);
+          nextAt = date.getTime(); repeat = "daily";
+        } else throw new Error("Use /remind in 10m | message, or /remind daily 09:30 | message.");
+        if ("Notification" in window && Notification.permission === "default") {
+          try { await Notification.requestPermission(); } catch {}
+        }
+        const reminder = { id: "rem-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7), message, nextAt, repeat, status: "active", createdAt: new Date().toISOString() };
+        await saveAgentReminder(reminder);
+        setMessages((prev) => [...prev, { role: "assistant", text: "⏰ Reminder saved on this device. " + message + "\\nNext: " + new Date(nextAt).toLocaleString() + (repeat === "daily" ? " (daily)" : " (once)") + "\\nAura checks reminders while this page is open.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        return;
+      }
+      if (/^\\/reminders\\s*$/i.test(trimmed)) {
+        const reminders = (await listAgentReminders()).filter((item) => item.status === "active");
+        const listing = reminders.length ? reminders.map((item, index) => (index + 1) + ". " + item.message + "\\n   ID: " + item.id + " | " + new Date(item.nextAt).toLocaleString() + " | " + item.repeat).join("\\n\\n") : "No active reminders.";
+        setMessages((prev) => [...prev, { role: "assistant", text: "📅 Aura reminders (this device)\\n\\n" + listing + "\\n\\nCancel with /remind-cancel REMINDER_ID.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        return;
+      }
+      const cancelReminderMatch = trimmed.match(/^\\/remind-cancel\\s+([a-z0-9-]+)\\s*$/i);
+      if (cancelReminderMatch) {
+        const reminders = await listAgentReminders();
+        const found = reminders.find((item) => item.id === cancelReminderMatch[1] && item.status === "active");
+        if (!found) throw new Error("Active reminder not found. Use /reminders to see IDs.");
+        await deleteAgentReminder(found.id);
+        setMessages((prev) => [...prev, { role: "assistant", text: "Cancelled reminder: " + found.message, agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
       const errorsMatch = trimmed.match(/^\/errors(?:\s+(clear))?\s*$/i);
