@@ -621,10 +621,10 @@ export default function ChatBox({
         return;
       }
 
-      const agentMatch = trimmed.match(/^\/(research|think|browse|read|deepresearch|team)\s+([\s\S]+)$/i);
+      const agentMatch = trimmed.match(/^\/(research|think|browse|read|inspect|deepresearch|team)\s+([\s\S]+)$/i);
       if (agentMatch) {
         const command = agentMatch[1].toLowerCase();
-        const tool = command === "research" ? "web_research" : command === "browse" ? "browser_search" : command === "read" ? "browser_read" : command === "deepresearch" ? "browser_research" : command === "team" ? "multi_agent" : "reasoning";
+        const tool = command === "research" ? "web_research" : command === "browse" ? "browser_search" : command === "read" ? "browser_read" : command === "inspect" ? "browser_inspect" : command === "deepresearch" ? "browser_research" : command === "team" ? "multi_agent" : "reasoning";
         const taskInput = agentMatch[2].trim();
         const agentResult = await api.agentExecute(token, tool, taskInput, language);
         const outputText = tool === "multi_agent" && agentResult.output && typeof agentResult.output === "object"
@@ -641,6 +641,16 @@ export default function ChatBox({
               agentResult.output.truncated ? "\n\n[Page text shortened to fit the reading limit.]" : "",
               "\n\n" + (agentResult.output.note || "Read-only page content.")
             ].filter(Boolean).join("\n")
+          : tool === "browser_inspect" && agentResult.output && typeof agentResult.output === "object"
+          ? [
+              agentResult.output.title ? "Title: " + agentResult.output.title : "",
+              "URL: " + (agentResult.output.url || taskInput),
+              "",
+              "Public page controls found: " + (agentResult.output.controls?.length || 0),
+              ...(agentResult.output.controls || []).map((item, index) => (index + 1) + ". [" + item.kind + (item.type ? "/" + item.type : "") + "] " + item.label + (item.name ? " (name: " + item.name + ")" : "") + (item.required ? " — required" : "") + (item.disabled ? " — disabled" : "") + (item.actionPath ? " — action: " + item.actionPath + " (" + item.method + ")" : "")),
+              "",
+              agentResult.output.note || "Read-only page inspection."
+            ].join("\\n")
           : typeof agentResult.output === "string"
             ? agentResult.output
             : JSON.stringify(agentResult.output, null, 2);
