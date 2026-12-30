@@ -7,9 +7,10 @@ const DB_NAME = "ei-companion-media";
 const STORE_NAME = "attachments";
 const TASK_STORE_NAME = "agentTasks";
 const AGENT_FILE_STORE_NAME = "agentFiles";
+const RUNTIME_ERROR_STORE_NAME = "runtimeErrors";
 
 async function getDb() {
-  return openDB(DB_NAME, 3, {
+  return openDB(DB_NAME, 4, {
     upgrade(db) {
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME, { keyPath: "id" });
@@ -19,6 +20,9 @@ async function getDb() {
       }
       if (!db.objectStoreNames.contains(AGENT_FILE_STORE_NAME)) {
         db.createObjectStore(AGENT_FILE_STORE_NAME, { keyPath: "name" });
+      }
+      if (!db.objectStoreNames.contains(RUNTIME_ERROR_STORE_NAME)) {
+        db.createObjectStore(RUNTIME_ERROR_STORE_NAME, { keyPath: "id" });
       }
     },
   });
@@ -116,4 +120,40 @@ export async function listAgentFiles() {
 export async function deleteAgentFile(name) {
   const db = await getDb();
   return db.delete(AGENT_FILE_STORE_NAME, normalizeAgentFileName(name));
+}
+
+
+// Privacy-conscious runtime diagnostics stay on this device.
+export async function recordRuntimeError(error) {
+  const db = await getDb();
+  const message = String(error?.message || error?.reason || error?.type || "Unknown runtime error")
+    .replace(/https?:\/\/[^\s)]+/gi, "[URL]")
+    .replace(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/g, "[EMAIL]")
+    .slice(0, 500);
+  const record = {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    message,
+    kind: String(error?.kind || "runtime").slice(0, 40),
+    source: String(error?.source || "").replace(/https?:\/\/[^\s)]+/gi, "[URL]").slice(0, 180),
+    line: Number.isFinite(Number(error?.line)) ? Number(error.line) : null,
+    column: Number.isFinite(Number(error?.column)) ? Number(error.column) : null,
+    createdAt: new Date().toISOString(),
+  };
+  await db.put(RUNTIME_ERROR_STORE_NAME, record);
+  const all = await db.getAll(RUNTIME_ERROR_STORE_NAME);
+  if (all.length > 30) {
+    const oldest = all.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).slice(0, all.length - 30);
+    const tx = db.transaction(RUNTIME_ERROR_STORE_NAME, "readwrite");
+    for (const item of oldest) tx.store.delete(item.id);
+    await tx.done;
+  }
+  return record;
+}
+export async function listRuntimeErrors() {
+  const db = await getDb();
+  return (await db.getAll(RUNTIME_ERROR_STORE_NAME)).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+}
+export async function clearRuntimeErrors() {
+  const db = await getDb();
+  return db.clear(RUNTIME_ERROR_STORE_NAME);
 }
