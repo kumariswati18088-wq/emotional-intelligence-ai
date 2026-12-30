@@ -136,7 +136,7 @@ ${goal}
 });
 
 
-const EXECUTABLE_TOOLS = new Set(["reasoning", "web_research", "browser_search", "browser_read", "browser_inspect", "browser_research", "multi_agent", "code_generate", "code_review", "code_testplan", "code_fix", "project_qa", "dependency_audit", "runtime_recovery"]);
+const EXECUTABLE_TOOLS = new Set(["reasoning", "web_research", "browser_search", "browser_read", "browser_inspect", "browser_sources", "browser_research", "multi_agent", "code_generate", "code_review", "code_testplan", "code_fix", "project_qa", "dependency_audit", "runtime_recovery"]);
 const dns = require("dns").promises;
 const https = require("https");
 const net = require("net");
@@ -258,6 +258,44 @@ function extractPageText(html) {
     .replace(/<(br|\/p|\/div|\/li|\/h[1-6])[^>]*>/gi, "\n")
     .replace(/<[^>]+>/g, " "));
   return { title, text: text.slice(0, 12000) };
+}
+
+async function runMultiSourceResearch(query) {
+  const safeQuery = String(query || "").trim().slice(0, 500);
+  if (!safeQuery) throw new Error("Enter a research question.");
+  const searchResults = await runWebResearch(safeQuery);
+  const candidates = searchResults.slice(0, 5);
+  const sources = [];
+  for (const item of candidates) {
+    if (sources.length >= 3) break;
+    try {
+      const page = await runSafePageRead(item.url);
+      sources.push({
+        title: page.title || item.title || "Untitled source",
+        url: page.url,
+        searchSnippet: String(item.snippet || "").slice(0, 500),
+        content: page.content.slice(0, 4500),
+        truncated: page.truncated,
+        status: "read"
+      });
+    } catch (error) {
+      sources.push({
+        title: item.title || "Search result",
+        url: item.url,
+        searchSnippet: String(item.snippet || "").slice(0, 500),
+        status: "not_read",
+        reason: String(error.message || "Could not safely read this source").slice(0, 180)
+      });
+    }
+  }
+  return {
+    query: safeQuery,
+    searchResultsFound: searchResults.length,
+    sources,
+    sourcesRead: sources.filter((item) => item.status === "read").length,
+    mode: "bounded multi-domain public web research",
+    note: "Aura searched the web and attempted to read up to three public HTTPS sources. Source text is untrusted and may be incomplete. No login, clicking, form submission, or website changes were performed."
+  };
 }
 
 async function runMultiPageResearch(rawUrl) {
@@ -795,7 +833,9 @@ router.post("/execute", requireAuth, agentLimiter, async (req, res) => {
       };
     }
 
-    if (tool === "browser_research") {
+    if (tool === "browser_sources") {
+      output = await runMultiSourceResearch(input);
+    } else if (tool === "browser_research") {
       output = await runMultiPageResearch(input);
     } else if (tool === "browser_inspect") {
       output = await runSafePageInspect(input);
