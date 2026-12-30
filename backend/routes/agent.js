@@ -311,31 +311,31 @@ function extractPageControls(html, baseUrl) {
     seen.add(key);
     controls.push(item);
   };
-  const forms = [...source.matchAll(/<form\\b([^>]*)>/gi)].slice(0, 12);
+  const forms = [...source.matchAll(/<form\b([^>]*)>/gi)].slice(0, 12);
   for (const match of forms) {
     const attrs = match[1] || "";
-    const action = (attrs.match(/\\baction\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))/i) || []);
+    const action = (attrs.match(/\baction\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i) || []);
     let safeAction = "";
     try {
       const target = new URL(decodeHtml(action[1] || action[2] || action[3] || ""), baseUrl);
       if (target.protocol === "https:" && target.origin === baseUrl.origin) safeAction = target.pathname;
     } catch {}
-    add({ kind: "form", label: "Form " + (forms.indexOf(match) + 1), actionPath: safeAction || "not exposed", method: ((attrs.match(/\\bmethod\\s*=\\s*["']?([a-z]+)/i) || [])[1] || "get").toUpperCase() });
+    add({ kind: "form", label: "Form " + (forms.indexOf(match) + 1), actionPath: safeAction || "not exposed", method: ((attrs.match(/\bmethod\s*=\s*["']?([a-z]+)/i) || [])[1] || "get").toUpperCase() });
   }
-  const pattern = /<(button|input|select|textarea)\\b([^>]*)>(?:([\\s\\S]*?)<\\/\\1>)?/gi;
+  const pattern = /<(button|input|select|textarea)\b([^>]*)>(?:([\s\S]*?)<\/\\1>)?/gi;
   let match;
   while ((match = pattern.exec(source)) && controls.length < 40) {
     const tag = match[1].toLowerCase();
     const attrs = match[2] || "";
     const attr = (name) => {
-      const found = attrs.match(new RegExp("\\\\b" + name + "\\\\s*=\\\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\\\s>]+))", "i"));
+      const found = attrs.match(new RegExp("\\\b" + name + "\\\s*=\\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\\s>]+))", "i"));
       return found ? decodeHtml(found[1] || found[2] || found[3] || "") : "";
     };
     const type = (attr("type") || (tag === "button" ? "button" : tag)).toLowerCase();
     const name = attr("name").slice(0, 80);
     const label = (attr("aria-label") || attr("placeholder") || attr("title") || decodeHtml(match[3] || "") || name || tag).slice(0, 120);
     if (/password|hidden|file|credit|card|token|secret/i.test(type + " " + name + " " + label)) continue;
-    add({ kind: tag, type, name, label, disabled: /\\bdisabled(?:\\s|=|$)/i.test(attrs), required: /\\brequired(?:\\s|=|$)/i.test(attrs) });
+    add({ kind: tag, type, name, label, disabled: /\bdisabled(?:\s|=|$)/i.test(attrs), required: /\brequired(?:\s|=|$)/i.test(attrs) });
   }
   return controls;
 }
