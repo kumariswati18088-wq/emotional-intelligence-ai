@@ -401,6 +401,13 @@ export default function ChatBox({
         setMessages((prev) => [...prev, { role: "assistant", text: "⚙️ Local workflows\n\n" + listing + "\n\nContinue an approved step with /workflow-continue WORKFLOW_ID. Delete with /workflow-delete WORKFLOW_ID.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
+      const workflowHistoryMatch = trimmed.match(/^\/workflow-history(?:\s+([a-z0-9-]+))?\s*$/i);
+      if (workflowHistoryMatch) {
+        const runs = await listAgentWorkflowRuns(workflowHistoryMatch[1]);
+        const listing = runs.slice(0, 20).map((run, index) => (index + 1) + ". " + run.workflowId + " | " + run.event + " | " + run.status + " | step " + (Number(run.stepIndex || 0) + 1) + "/" + run.totalSteps + "\n   Run: " + run.id + " | " + new Date(run.startedAt).toLocaleString() + (run.error ? "\n   Error: " + run.error : "")).join("\n\n");
+        setMessages((prev) => [...prev, { role: "assistant", text: "🧾 Workflow execution history (latest 20)\n\n" + (listing || "No workflow runs recorded yet.") + "\n\nHistory is stored on this device; up to 50 runs are retained.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        return;
+      }
       const continueWorkflowMatch = trimmed.match(/^\/workflow-continue\s+([a-z0-9-]+)\s*$/i);
       if (continueWorkflowMatch) {
         const workflows = await listAgentWorkflows();
