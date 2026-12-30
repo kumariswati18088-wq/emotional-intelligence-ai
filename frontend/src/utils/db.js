@@ -10,9 +10,10 @@ const AGENT_FILE_STORE_NAME = "agentFiles";
 const RUNTIME_ERROR_STORE_NAME = "runtimeErrors";
 const REMINDER_STORE_NAME = "agentReminders";
 const WORKFLOW_STORE_NAME = "agentWorkflows";
+const WORKFLOW_RUN_STORE_NAME = "agentWorkflowRuns";
 
 async function getDb() {
-  return openDB(DB_NAME, 6, {
+  return openDB(DB_NAME, 7, {
     upgrade(db) {
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME, { keyPath: "id" });
@@ -31,6 +32,9 @@ async function getDb() {
       }
       if (!db.objectStoreNames.contains(WORKFLOW_STORE_NAME)) {
         db.createObjectStore(WORKFLOW_STORE_NAME, { keyPath: "id" });
+      }
+      if (!db.objectStoreNames.contains(WORKFLOW_RUN_STORE_NAME)) {
+        db.createObjectStore(WORKFLOW_RUN_STORE_NAME, { keyPath: "id" });
       }
     },
   });
@@ -204,4 +208,29 @@ export async function getAgentWorkflow(id) {
 export async function deleteAgentWorkflow(id) {
   const db = await getDb();
   return db.delete(WORKFLOW_STORE_NAME, id);
+}
+
+
+// Local workflow execution journal. Retained on this device, capped at 50 runs.
+export async function saveAgentWorkflowRun(run) {
+  const db = await getDb();
+  const record = { ...run, updatedAt: new Date().toISOString() };
+  await db.put(WORKFLOW_RUN_STORE_NAME, record);
+  const all = await db.getAll(WORKFLOW_RUN_STORE_NAME);
+  if (all.length > 50) {
+    const oldest = all.sort((a, b) => String(a.startedAt).localeCompare(String(b.startedAt))).slice(0, all.length - 50);
+    const tx = db.transaction(WORKFLOW_RUN_STORE_NAME, "readwrite");
+    for (const item of oldest) tx.store.delete(item.id);
+    await tx.done;
+  }
+  return record;
+}
+export async function getAgentWorkflowRun(id) {
+  const db = await getDb();
+  return db.get(WORKFLOW_RUN_STORE_NAME, id);
+}
+export async function listAgentWorkflowRuns(workflowId) {
+  const db = await getDb();
+  const runs = await db.getAll(WORKFLOW_RUN_STORE_NAME);
+  return runs.filter((run) => !workflowId || run.workflowId === workflowId).sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)));
 }
