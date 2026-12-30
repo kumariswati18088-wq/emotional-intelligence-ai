@@ -55,6 +55,7 @@ export default function ChatBox({
             try { new Notification("Aura reminder", { body: reminder.message, tag: "aura-" + reminder.id }); } catch {}
           }
           setMessages((prev) => [...prev, { role: "assistant", text: "⏰ Reminder: " + reminder.message, agent: true }].slice(-MAX_HISTORY_MESSAGES));
+          await fireWorkflowEvent("reminder-due");
           if (reminder.repeat === "daily") {
             await saveAgentReminder({ ...reminder, nextAt: Number(reminder.nextAt) + 86400000, lastFiredAt: now });
           } else {
@@ -102,6 +103,21 @@ export default function ChatBox({
       behavior: "smooth",
     });
   }, [messages, attachments]);
+
+  async function fireWorkflowEvent(event) {
+    try {
+      const workflows = await listAgentWorkflows();
+      const matches = workflows.filter((item) => item.enabled && item.event === event);
+      for (const workflow of matches) {
+        setMessages((prev) => [...prev, { role: "assistant", text: "⚙️ Workflow triggered (" + event + "): " + workflow.message, agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        if ("Notification" in window && Notification.permission === "granted") {
+          try { new Notification("Aura workflow", { body: workflow.message, tag: workflow.id + "-" + Date.now() }); } catch {}
+        }
+      }
+    } catch (error) {
+      console.warn("Aura workflow trigger failed:", error);
+    }
+  }
 
   async function handleFilePick(e, kind) {
     const files = Array.from(e.target.files || []);
@@ -334,6 +350,7 @@ export default function ChatBox({
         const steps = task.plan.steps.map((step, index) => index === stepNumber - 1 ? { ...step, status: "completed" } : step);
         const status = steps.every((step) => step.status === "completed") ? "completed" : "in_progress";
         await updateAgentTask(task.id, { plan: { ...task.plan, steps }, status });
+        if (status === "completed") await fireWorkflowEvent("task-completed");
         setMessages((prev) => [...prev, { role: "assistant", text: "Marked step " + stepNumber + " as completed. Task status: " + status + ". Use /resume " + task.id + " to see progress.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
