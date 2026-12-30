@@ -5,6 +5,58 @@ import { saveAttachment, attachmentUrl, saveAgentTask, getAgentTask, listAgentTa
 const ADMIN_TRIGGER_HINT_LENGTH = 20;
 const MAX_HISTORY_MESSAGES = 50;
 
+function runCodeInSandbox(source, timeoutMs = 2000) {
+  return new Promise((resolve, reject) => {
+    if (typeof document === "undefined") return reject(new Error("Browser sandbox is unavailable."));
+    const frame = document.createElement("iframe");
+    frame.setAttribute("sandbox", "allow-scripts");
+    frame.setAttribute("aria-hidden", "true");
+    frame.style.cssText = "position:fixed;width:1px;height:1px;left:-10px;top:-10px;opacity:0;pointer-events:none";
+    const token = "aura-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+    const safeSource = String(source || "").slice(0, 20000);
+    const script = `
+      (() => {
+        const token = ${JSON.stringify(token)};
+        const logs = [];
+        const send = (type, value) => parent.postMessage({ __auraSandbox: token, type, value }, "*");
+        const format = (value) => {
+          try { return typeof value === "string" ? value : JSON.stringify(value); }
+          catch { return String(value); }
+        };
+        const output = (level, args) => logs.push(level + ": " + args.map(format).join(" "));
+        console = { log: (...args) => output("log", args), info: (...args) => output("info", args), warn: (...args) => output("warn", args), error: (...args) => output("error", args) };
+        try {
+          Promise.resolve((async () => {
+            ${safeSource}
+          })()).then((value) => send("done", { logs, result: value === undefined ? "undefined" : format(value) }))
+            .catch((error) => send("error", { logs, error: String(error && error.stack || error) }));
+        } catch (error) {
+          send("error", { logs, error: String(error && error.stack || error) });
+        }
+      })();
+    `;
+    frame.srcdoc = '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; connect-src \'none\'; img-src data:; style-src \'unsafe-inline\'; form-action \'none\'; base-uri \'none\'"><script>' + script.replace(/<\\/script/gi, '<\\\\/script') + '<\\/script>';
+    const cleanup = () => {
+      window.removeEventListener("message", onMessage);
+      clearTimeout(timer);
+      frame.remove();
+    };
+    const onMessage = (event) => {
+      if (event.source !== frame.contentWindow || event.data?.__auraSandbox !== token) return;
+      const data = event.data;
+      cleanup();
+      if (data.type === "error") reject(new Error(data.value?.error || "Sandbox execution failed."));
+      else resolve(data.value || {});
+    };
+    window.addEventListener("message", onMessage);
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error("Execution timed out after " + timeoutMs + " ms. The isolated frame was terminated."));
+    }, timeoutMs);
+    document.body.appendChild(frame);
+  });
+}
+
 export default function ChatBox({
   token,
   language,
@@ -621,6 +673,19 @@ export default function ChatBox({
         return;
       }
 
+      const runMatch = trimmed.match(/^\\/run\\s+([a-zA-Z0-9][a-zA-Z0-9._-]{0,79})$/i);
+      if (runMatch) {
+        const file = await getAgentFile(runMatch[1]);
+        if (!file) throw new Error("File not found. Use /files to see saved workspace files.");
+        if (!/\\.(?:js|mjs|cjs)$/i.test(file.name)) throw new Error("Only JavaScript files (.js, .mjs, .cjs) can run in this sandbox.");
+        if (file.content.length > 20000) throw new Error("Sandbox accepts source files up to 20,000 characters.");
+        const result = await runCodeInSandbox(file.content, 2000);
+        const logs = (result.logs || []).slice(0, 100).join("\\n") || "(no console output)";
+        setMessages((prev) => [...prev, { role: "assistant", text: "🧪 Aura isolated JavaScript sandbox\\nFile: " + file.name + "\\n\\nConsole:\\n" + logs + "\\n\\nResult: " + (result.result || "undefined") + "\\n\\nSafety: isolated opaque-origin iframe; network connections blocked by CSP; no filesystem or backend access. This is browser-side execution only.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        return;
+      }
+      if (/^\\/run\\s*$/i.test(trimmed)) throw new Error("Usage: /run filename.js");
+      
       const agentMatch = trimmed.match(/^\/(research|think|browse|read|inspect|sources|deepresearch|team)\s+([\s\S]+)$/i);
       if (agentMatch) {
         const command = agentMatch[1].toLowerCase();
