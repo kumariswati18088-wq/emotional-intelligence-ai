@@ -315,6 +315,35 @@ export default function ChatBox({
         setMessages((prev) => [...prev, { role: "assistant", text: "↻ Resumed saved task\n" + task.goal + "\n\n" + task.plan.summary + "\n\n" + stepsText + "\n\nStatus: " + (task.status || "planned") + ". This restores the saved plan; it does not automatically run unfinished steps.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
+      const qaMatch = trimmed.match(/^\\/qa(?:\\s+([\\s\\S]+))?$/i);
+      if (qaMatch) {
+        const allFiles = await listAgentFiles();
+        const requestedNames = qaMatch[1] ? qaMatch[1].split(",").map((name) => name.trim()).filter(Boolean) : null;
+        const selected = requestedNames
+          ? requestedNames.map((name) => allFiles.find((file) => file.name === name)).filter(Boolean)
+          : allFiles.slice().sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""))).slice(0, 8);
+        if (!selected.length) throw new Error(requestedNames ? "None of those files were found. Use /files to check exact names." : "No local workspace files found. Save files first with /file-write or /code.");
+        if (requestedNames && selected.length !== requestedNames.length) throw new Error("One or more requested files were not found. Check names with /files.");
+        if (selected.length > 8) throw new Error("Project QA accepts up to 8 files. Choose a smaller list, for example /qa api.js,ChatBox.jsx.");
+        if (selected.some((file) => file.content.length > 4500)) throw new Error("Each file must be 4,500 characters or fewer for this QA run. Select smaller files or split the source.");
+        const totalChars = selected.reduce((sum, file) => sum + file.content.length, 0);
+        if (totalChars > 24000) throw new Error("Selected files exceed the 24,000-character QA limit. Run /qa with fewer filenames.");
+        const result = await api.agentExecute(token, "project_qa", JSON.stringify(selected.map((file) => ({ name: file.name, content: file.content }))), language);
+        const report = result.output || {};
+        const staticText = Array.isArray(report.staticReports) && report.staticReports.length
+          ? report.staticReports.map((entry) => entry.fileName + ": " + (entry.findings?.length ? entry.findings.map((finding) => "[" + String(finding.severity || "info").toUpperCase() + "] " + finding.title + " — " + finding.detail).join("; ") : "No heuristic patterns flagged.")).join("\\n\\n")
+          : "No static findings returned.";
+        const issuesText = Array.isArray(report.crossFileIssues) && report.crossFileIssues.length
+          ? report.crossFileIssues.map((issue, index) => (index + 1) + ". [" + String(issue.severity || "info").toUpperCase() + "] " + issue.title + "\\nFiles: " + (issue.files || []).join(", ") + "\\n" + issue.detail + (issue.suggestion ? "\\nSuggestion: " + issue.suggestion : "")).join("\\n\\n")
+          : "No cross-file issues were returned.";
+        const notesText = Array.isArray(report.perFileNotes) && report.perFileNotes.length
+          ? report.perFileNotes.map((entry) => entry.fileName + ":\\n- " + (entry.notes || []).join("\\n- ")).join("\\n\\n")
+          : "No per-file notes returned.";
+        const nextText = Array.isArray(report.recommendedNextSteps) && report.recommendedNextSteps.length ? "\\n\\nRecommended next steps:\\n- " + report.recommendedNextSteps.join("\\n- ") : "";
+        setMessages((prev) => [...prev, { role: "assistant", text: "🧩 Aura project-wide QA\\nFiles reviewed: " + (report.filesReviewed || selected.map((file) => file.name)).join(", ") + "\\n\\nSummary:\\n" + (report.summary || "Analysis completed.") + "\\n\\nCross-file findings:\\n" + issuesText + "\\n\\nStatic checks:\\n" + staticText + "\\n\\nPer-file notes:\\n" + notesText + nextText + "\\n\\nScope: " + (report.scope || "Only supplied local files were analyzed.") + "\\n" + (report.note || "No source was executed or modified."), agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        return;
+      }
+
       const fixMatch = trimmed.match(/^\/fix\s+([^|]+)\|([\s\S]+)$/i);
       if (fixMatch) {
         const fileName = fixMatch[1].trim();
