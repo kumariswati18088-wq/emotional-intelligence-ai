@@ -9,9 +9,10 @@ const TASK_STORE_NAME = "agentTasks";
 const AGENT_FILE_STORE_NAME = "agentFiles";
 const RUNTIME_ERROR_STORE_NAME = "runtimeErrors";
 const REMINDER_STORE_NAME = "agentReminders";
+const WORKFLOW_STORE_NAME = "agentWorkflows";
 
 async function getDb() {
-  return openDB(DB_NAME, 5, {
+  return openDB(DB_NAME, 6, {
     upgrade(db) {
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME, { keyPath: "id" });
@@ -27,6 +28,9 @@ async function getDb() {
       }
       if (!db.objectStoreNames.contains(REMINDER_STORE_NAME)) {
         db.createObjectStore(REMINDER_STORE_NAME, { keyPath: "id" });
+      }
+      if (!db.objectStoreNames.contains(WORKFLOW_STORE_NAME)) {
+        db.createObjectStore(WORKFLOW_STORE_NAME, { keyPath: "id" });
       }
     },
   });
@@ -180,4 +184,24 @@ export async function getAgentReminder(id) {
 export async function deleteAgentReminder(id) {
   const db = await getDb();
   return db.delete(REMINDER_STORE_NAME, id);
+}
+
+
+// Local event-triggered workflows. Actions are notification-only; no external side effects.
+export async function saveAgentWorkflow(workflow) {
+  const db = await getDb();
+  await db.put(WORKFLOW_STORE_NAME, workflow);
+  return workflow;
+}
+export async function listAgentWorkflows() {
+  const db = await getDb();
+  return (await db.getAll(WORKFLOW_STORE_NAME)).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+}
+export async function getAgentWorkflow(id) {
+  const db = await getDb();
+  return db.get(WORKFLOW_STORE_NAME, id);
+}
+export async function deleteAgentWorkflow(id) {
+  const db = await getDb();
+  return db.delete(WORKFLOW_STORE_NAME, id);
 }
