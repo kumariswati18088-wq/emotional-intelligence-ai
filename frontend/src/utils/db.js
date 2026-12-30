@@ -8,9 +8,10 @@ const STORE_NAME = "attachments";
 const TASK_STORE_NAME = "agentTasks";
 const AGENT_FILE_STORE_NAME = "agentFiles";
 const RUNTIME_ERROR_STORE_NAME = "runtimeErrors";
+const REMINDER_STORE_NAME = "agentReminders";
 
 async function getDb() {
-  return openDB(DB_NAME, 4, {
+  return openDB(DB_NAME, 5, {
     upgrade(db) {
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME, { keyPath: "id" });
@@ -23,6 +24,9 @@ async function getDb() {
       }
       if (!db.objectStoreNames.contains(RUNTIME_ERROR_STORE_NAME)) {
         db.createObjectStore(RUNTIME_ERROR_STORE_NAME, { keyPath: "id" });
+      }
+      if (!db.objectStoreNames.contains(REMINDER_STORE_NAME)) {
+        db.createObjectStore(REMINDER_STORE_NAME, { keyPath: "id" });
       }
     },
   });
@@ -156,4 +160,24 @@ export async function listRuntimeErrors() {
 export async function clearRuntimeErrors() {
   const db = await getDb();
   return db.clear(RUNTIME_ERROR_STORE_NAME);
+}
+
+
+// Device-local reminders. They are evaluated while Aura is open in this browser.
+export async function saveAgentReminder(reminder) {
+  const db = await getDb();
+  await db.put(REMINDER_STORE_NAME, reminder);
+  return reminder;
+}
+export async function listAgentReminders() {
+  const db = await getDb();
+  return (await db.getAll(REMINDER_STORE_NAME)).sort((a, b) => Number(a.nextAt) - Number(b.nextAt));
+}
+export async function getAgentReminder(id) {
+  const db = await getDb();
+  return db.get(REMINDER_STORE_NAME, id);
+}
+export async function deleteAgentReminder(id) {
+  const db = await getDb();
+  return db.delete(REMINDER_STORE_NAME, id);
 }
