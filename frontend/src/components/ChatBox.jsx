@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api } from "../utils/api";
-import { saveAttachment, attachmentUrl, saveAgentTask, getAgentTask, listAgentTasks, updateAgentTask, saveAgentFile, getAgentFile, listAgentFiles, deleteAgentFile, listRuntimeErrors, clearRuntimeErrors, saveAgentReminder, listAgentReminders, deleteAgentReminder } from "../utils/db";
+import { saveAttachment, attachmentUrl, saveAgentTask, getAgentTask, listAgentTasks, updateAgentTask, saveAgentFile, getAgentFile, listAgentFiles, deleteAgentFile, listRuntimeErrors, clearRuntimeErrors, saveAgentReminder, listAgentReminders, deleteAgentReminder, saveAgentWorkflow, listAgentWorkflows, deleteAgentWorkflow } from "../utils/db";
 
 const ADMIN_TRIGGER_HINT_LENGTH = 20;
 const MAX_HISTORY_MESSAGES = 50;
@@ -346,6 +346,38 @@ export default function ChatBox({
         }
         const stepsText = task.plan.steps.map((step, index) => (index + 1) + ". " + step.title + " [" + step.tool + "]" + (step.requiresApproval ? " — approval required" : "") + "\n   " + step.detail).join("\n");
         setMessages((prev) => [...prev, { role: "assistant", text: "↻ Resumed saved task\n" + task.goal + "\n\n" + task.plan.summary + "\n\n" + stepsText + "\n\nStatus: " + (task.status || "planned") + ". This restores the saved plan; it does not automatically run unfinished steps.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        return;
+      }
+      const workflowMatch = trimmed.match(/^\\/workflow\\s+(task-completed|reminder-due)\\s*\\|\\s*([\\s\\S]+)$/i);
+      if (workflowMatch) {
+        const event = workflowMatch[1].toLowerCase();
+        const actionMessage = workflowMatch[2].trim();
+        if (!actionMessage || actionMessage.length > 300) throw new Error("Workflow message must be 1–300 characters.");
+        const workflow = {
+          id: "wf-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
+          event,
+          action: "notify",
+          message: actionMessage,
+          enabled: true,
+          createdAt: new Date().toISOString(),
+        };
+        await saveAgentWorkflow(workflow);
+        setMessages((prev) => [...prev, { role: "assistant", text: "⚙️ Workflow saved on this device. When " + event + " occurs, Aura will show: " + actionMessage + "\\nThis workflow only displays a local notification; it won't send messages or change external services.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        return;
+      }
+      if (/^\\/workflows\\s*$/i.test(trimmed)) {
+        const workflows = await listAgentWorkflows();
+        const listing = workflows.length ? workflows.map((item, index) => (index + 1) + ". " + item.event + " → " + item.message + "\\n   ID: " + item.id + " | " + (item.enabled ? "enabled" : "disabled")).join("\\n\\n") : "No workflows yet.";
+        setMessages((prev) => [...prev, { role: "assistant", text: "⚙️ Local workflows\\n\\n" + listing + "\\n\\nDelete with /workflow-delete WORKFLOW_ID.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        return;
+      }
+      const deleteWorkflowMatch = trimmed.match(/^\\/workflow-delete\\s+([a-z0-9-]+)\\s*$/i);
+      if (deleteWorkflowMatch) {
+        const workflows = await listAgentWorkflows();
+        const found = workflows.find((item) => item.id === deleteWorkflowMatch[1]);
+        if (!found) throw new Error("Workflow not found. Use /workflows to see IDs.");
+        await deleteAgentWorkflow(found.id);
+        setMessages((prev) => [...prev, { role: "assistant", text: "Deleted workflow: " + found.message, agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
       const reminderMatch = trimmed.match(/^\/remind\s+([^|]+)\|\s*([\s\S]+)$/i);
