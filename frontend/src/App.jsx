@@ -7,6 +7,7 @@ import AdminPanel from "./components/AdminPanel";
 import LiveCallModal from "./components/LiveCallModal";
 import { api } from "./utils/api";
 import { speakAuraText } from "./utils/speech";
+import { recordRuntimeError } from "./utils/db";
 
 function readSavedSettings() {
   try {
@@ -37,6 +38,29 @@ export default function App() {
 
   // App ko loading screen par permanently lock nahi karna hai.
   const [booting, setBooting] = useState(false);
+
+  useEffect(() => {
+    const save = (details) => {
+      recordRuntimeError(details).catch(() => {});
+    };
+    const onError = (event) => save({
+      kind: "window.error",
+      message: event?.message || event?.error?.message || "Unhandled browser error",
+      source: event?.filename || "",
+      line: event?.lineno,
+      column: event?.colno,
+    });
+    const onRejection = (event) => save({
+      kind: "unhandledrejection",
+      message: event?.reason?.message || (typeof event?.reason === "string" ? event.reason : "Unhandled promise rejection"),
+    });
+    window.addEventListener("error", onError);
+    window.addEventListener("unhandledrejection", onRejection);
+    return () => {
+      window.removeEventListener("error", onError);
+      window.removeEventListener("unhandledrejection", onRejection);
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
