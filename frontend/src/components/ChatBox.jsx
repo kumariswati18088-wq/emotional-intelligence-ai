@@ -752,7 +752,7 @@ export default function ChatBox({
         const result = await runCodeInSandbox(file.content, 3000, true);
         const report = JSON.parse(result.result || "{}");
         const rows = (report.tests || []).map((item, index) => (index + 1) + ". [" + String(item.status || "unknown").toUpperCase() + "] " + item.name + (item.error ? "\\n   " + item.error : "")).join("\n");
-        setMessages((prev) => [...prev, { role: "assistant", text: "🧪 Aura automated test report\\nFile: " + file.name + "\\nPassed: " + (report.passed || 0) + " | Failed: " + (report.failed || 0) + " | Total: " + (report.total || 0) + "\\n\\n" + (rows || "No tests registered. Use test(\\"name\\", () => { assert.equal(actual, expected); }).") + "\\n\\nTests ran in the isolated browser iframe; no backend, network, or filesystem access was provided. This is a lightweight JavaScript test harness, not Jest/Vitest or a full project test runner.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
+        setMessages((prev) => [...prev, { role: "assistant", text: "🧪 Aura automated test report\nFile: " + file.name + "\nPassed: " + (report.passed || 0) + " | Failed: " + (report.failed || 0) + " | Total: " + (report.total || 0) + "\n\n" + (rows || "No tests registered. Use test(\"name\", () => { assert.equal(actual, expected); }).") + "\n\nTests ran in the isolated browser iframe; no backend, network, or filesystem access was provided. This is a lightweight JavaScript test harness, not Jest/Vitest or a full project test runner.", agent: true }].slice(-MAX_HISTORY_MESSAGES));
         return;
       }
       if (/^\/test-run\s*$/i.test(trimmed)) throw new Error("Usage: /test-run filename.test.js");
